@@ -4,11 +4,12 @@ import { revalidatePath } from "next/cache";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { areaWeeklyStatus, bitacoraEntries, directiveAgenda } from "@/db/schema";
+import { areas, areaWeeklyStatus, bitacoraEntries, directiveAgenda } from "@/db/schema";
 import { actionUser } from "@/lib/auth/session";
 import { can, type SessionUser } from "@/lib/auth/permissions";
 import { getCurrentCycle } from "@/lib/queries/seguimiento";
-import { logActivity } from "@/lib/services/activity";
+import { directivaIds, logActivity, notify } from "@/lib/services/activity";
+import { AREA_STATUS, NOVEDAD_TIPO } from "@/lib/labels";
 import { cycleWeek, isValidKey } from "@/lib/dates";
 import { errorMessage, ForbiddenError } from "./_shared";
 
@@ -102,6 +103,19 @@ export async function createBitacoraEntry(input: CreateBitacoraInput): Promise<R
       summary: `registró una novedad en la bitácora (semana ${weekNumber})`,
       areaId: data.areaId,
     });
+    const [area] = await db.select({ name: areas.name }).from(areas).where(eq(areas.id, data.areaId)).limit(1);
+    await notify(
+      await directivaIds(),
+      {
+        type: "bitacora",
+        title: `Bitácora · ${area?.name ?? "Área"}: ${NOVEDAD_TIPO[data.tipo].label}`,
+        body:
+          `${user.fullName}: ${data.whatHappened.slice(0, 200)}` +
+          (data.areaStatus ? `\nEstado del área: ${AREA_STATUS[data.areaStatus].label}` : ""),
+        link: "/seguimiento/bitacora",
+      },
+      user.id
+    );
     revalidateSeguimiento();
     return { success: true };
   } catch (e) {
@@ -113,7 +127,7 @@ export async function resolveBitacoraEntry(id: string): Promise<Result> {
   try {
     const user = await seguimientoUser();
     const [entry] = await db
-      .select({ areaId: bitacoraEntries.areaId })
+      .select({ areaId: bitacoraEntries.areaId, what: bitacoraEntries.whatHappened })
       .from(bitacoraEntries)
       .where(eq(bitacoraEntries.id, z.string().uuid().parse(id)))
       .limit(1);
@@ -124,6 +138,11 @@ export async function resolveBitacoraEntry(id: string): Promise<Result> {
       .update(bitacoraEntries)
       .set({ isResolved: true, resolvedAt: new Date(), updatedAt: new Date() })
       .where(eq(bitacoraEntries.id, id));
+    await notify(
+      await directivaIds(),
+      { type: "bitacora", title: `${user.fullName} marcó como resuelta una novedad`, body: entry.what.slice(0, 200), link: "/seguimiento/bitacora" },
+      user.id
+    );
     revalidateSeguimiento();
     return { success: true };
   } catch (e) {
@@ -173,6 +192,11 @@ export async function createDirectiveAgendaItem(input: CreateAgendaInput): Promi
       createdBy: user.id,
       status: "por_hacer",
     });
+    await notify(
+      await directivaIds(),
+      { type: "bitacora", title: "Nueva actividad en la agenda de la directiva", body: `${user.fullName}: ${data.activity}`, link: "/seguimiento/agenda" },
+      user.id
+    );
     revalidateSeguimiento();
     return { success: true };
   } catch (e) {
@@ -200,6 +224,11 @@ export async function updateAgendaStatus(
         updatedAt: new Date(),
       })
       .where(eq(directiveAgenda.id, z.string().uuid().parse(id)));
+    await notify(
+      await directivaIds(),
+      { type: "bitacora", title: `Agenda de la directiva: una actividad pasó a "${s.replace("_", " ")}"`, body: result?.trim() || null, link: "/seguimiento/agenda" },
+      user.id
+    );
     revalidateSeguimiento();
     return { success: true };
   } catch (e) {

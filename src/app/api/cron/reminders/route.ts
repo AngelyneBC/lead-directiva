@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { users } from "@/db/schema";
-import { syncAlertsForUser } from "@/lib/services/activity";
+import { deliverEmails, syncAlertsForUser } from "@/lib/services/activity";
 
 /**
  * Genera recordatorios y alertas de tareas vencidas para todos los usuarios activos.
@@ -15,5 +15,6 @@ export async function GET(req: Request) {
   }
   const active = await db.select({ id: users.id }).from(users).where(eq(users.isActive, true));
   for (const u of active) await syncAlertsForUser(u.id);
-  return Response.json({ ok: true, users: active.length });
+  const emails = await deliverEmails(); // envía pendientes, incluidos los recordatorios recién generados
+  return Response.json({ ok: true, users: active.length, emails });
 }

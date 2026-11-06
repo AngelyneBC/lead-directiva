@@ -1,4 +1,5 @@
-import { and, eq, gte, inArray, isNotNull, lte, notInArray, or, sql } from "drizzle-orm";
+import { after } from "next/server";
+import { and, eq, gt, gte, inArray, isNotNull, isNull, lte, notInArray, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   activityLog,
@@ -8,7 +9,10 @@ import {
   notifications,
   taskAssignees,
   tasks,
+  userRoles,
+  users,
 } from "@/db/schema";
+import { emailEnabled, sendEmail } from "@/lib/services/email";
 import { addDays, formatDateTime, todayKey } from "@/lib/dates";
 
 /* ───────────── Historial ───────────── */
@@ -45,7 +49,7 @@ export async function notify(
   const ids = [...new Set(userIds.filter((x): x is string => !!x && x !== exceptUserId))];
   if (ids.length === 0) return;
   try {
-    await db
+    const inserted = await db
       .insert(notifications)
       .values(
         ids.map((userId) => ({
@@ -57,10 +61,64 @@ export async function notify(
           dedupeKey: n.dedupe ? `${n.dedupe}:${userId}` : null,
         }))
       )
-      .onConflictDoNothing();
+      .onConflictDoNothing()
+      .returning({ id: notifications.id });
+    if (inserted.length && emailEnabled()) {
+      const send = () => deliverEmails(inserted.map((r) => r.id));
+      try {
+        after(send); // después de responder, para no demorar la acción
+      } catch {
+        await send(); // fuera de una petición (cron, scripts)
+      }
+    }
   } catch (e) {
     console.error("notify", e);
   }
+}
+
+/** Envía por correo las notificaciones indicadas (o todas las pendientes de los últimos 3 días) */
+export async function deliverEmails(ids?: string[]) {
+  if (!emailEnabled()) return 0;
+  const rows = await db
+    .select({
+      id: notifications.id,
+      title: notifications.title,
+      body: notifications.body,
+      link: notifications.link,
+      email: users.email,
+    })
+    .from(notifications)
+    .innerJoin(users, eq(users.id, notifications.userId))
+    .where(
+      and(
+        isNull(notifications.emailedAt),
+        eq(users.isActive, true),
+        ids ? inArray(notifications.id, ids) : gt(notifications.createdAt, new Date(Date.now() - 3 * 86400000))
+      )
+    )
+    .limit(200);
+  let sent = 0;
+  for (const r of rows) {
+    try {
+      if (await sendEmail(r.email, r)) {
+        await db.update(notifications).set({ emailedAt: new Date() }).where(eq(notifications.id, r.id));
+        sent++;
+      }
+    } catch (e) {
+      console.error("deliverEmails", e);
+    }
+  }
+  return sent;
+}
+
+/** Directiva: admin, presidencia, vicepresidencia y chief of staff activos */
+export async function directivaIds() {
+  const rows = await db
+    .select({ id: userRoles.userId })
+    .from(userRoles)
+    .innerJoin(users, eq(users.id, userRoles.userId))
+    .where(and(inArray(userRoles.role, ["admin", "presidencia", "vicepresidencia", "chief_of_staff"]), eq(users.isActive, true)));
+  return [...new Set(rows.map((r) => r.id))];
 }
 
 /**

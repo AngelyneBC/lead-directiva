@@ -69,6 +69,8 @@ export const notifications = pgTable(
     /** Evita duplicados en alertas automáticas (recordatorios, vencidas) */
     dedupeKey: text("dedupe_key").unique(),
     readAt: timestamp("read_at", { withTimezone: true }),
+    /** Cuándo se envió el correo (null = pendiente) */
+    emailedAt: timestamp("emailed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("notifications_user_idx").on(t.userId, t.createdAt)]
