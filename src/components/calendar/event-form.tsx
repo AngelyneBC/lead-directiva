@@ -18,7 +18,7 @@ export type EventFormValues = {
   end: string;
   startDate: string; // YYYY-MM-DD
   endDate: string;
-  visibility: "publico" | "area" | "privado";
+  visibility: "publico" | "area" | "lideres" | "privado";
   areaIds: string[];
   responsibles: string[];
   participants: string[];
@@ -156,18 +156,22 @@ export function EventForm({
           />
         </div>
         <div>
-          <p className="label">Visibilidad</p>
-          <div className="space-y-2">
+          <label htmlFor="visibility" className="label">¿Quiénes lo ven?</label>
+          <select
+            id="visibility"
+            name="visibility"
+            defaultValue={values.visibility}
+            className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-800 shadow-xs"
+          >
             {(Object.keys(VISIBILITY) as (keyof typeof VISIBILITY)[]).map((v) => (
-              <label key={v} className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-zinc-200 p-2.5 has-[:checked]:border-brand-500 has-[:checked]:bg-brand-50/50">
-                <input type="radio" name="visibility" value={v} defaultChecked={values.visibility === v} className="mt-0.5 accent-brand-600" />
-                <span>
-                  <span className="block text-sm font-medium text-zinc-800">{VISIBILITY[v].label}</span>
-                  <span className="block text-xs text-zinc-500">{VISIBILITY[v].hint}</span>
-                </span>
-              </label>
+              <option key={v} value={v}>
+                {VISIBILITY[v].label} — {VISIBILITY[v].hint}
+              </option>
             ))}
-          </div>
+          </select>
+          <p className="mt-2 text-xs text-zinc-500">
+            Lo mismo se refleja en el Google Calendar de cada persona. Responsables y participantes siempre lo ven.
+          </p>
         </div>
       </div>
 

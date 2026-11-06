@@ -11,7 +11,11 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   const session = await auth();
   const id = (session?.user as { id?: string } | undefined)?.id;
   if (!id) return null;
+  return loadSessionUser(id);
+});
 
+/** Arma el usuario con roles y permisos a partir de su id (null si no existe o está desactivado). */
+export async function loadSessionUser(id: string): Promise<SessionUser | null> {
   const [u] = await db
     .select({
       id: users.id,
@@ -35,7 +39,7 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   ]);
 
   return buildSessionUser(u, roles, overrides);
-});
+}
 
 /** Para páginas: redirige a /login si no hay sesión */
 export async function requireUser(): Promise<SessionUser> {

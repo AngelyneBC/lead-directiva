@@ -157,9 +157,11 @@ export function calendarLevel(user: SessionUser, cal: CalendarLike, access: Cale
 
 /* ───────────── Eventos ───────────── */
 
+export type EventVisibility = "publico" | "area" | "lideres" | "privado";
+
 export function canViewEvent(
   user: SessionUser,
-  ev: { visibility: "publico" | "area" | "privado"; createdBy: string | null },
+  ev: { visibility: EventVisibility; createdBy: string | null },
   level: AccessLevel,
   areaIds: string[],
   participantIds: string[]
@@ -167,6 +169,8 @@ export function canViewEvent(
   if (level === "none") return false;
   const involved = ev.createdBy === user.id || participantIds.includes(user.id);
   if (ev.visibility === "privado") return atLeast(level, "editar") || involved;
+  if (ev.visibility === "lideres")
+    return user.isDirectiva || user.leadAreaIds.length > 0 || atLeast(level, "editar") || involved;
   if (ev.visibility === "area")
     return user.isDirectiva || atLeast(level, "editar") || involved || areaIds.some((a) => user.areaIds.includes(a));
   return true;

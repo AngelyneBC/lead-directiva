@@ -17,7 +17,7 @@ import { assert, errorMessage, list, str, strOrNull, uuid, uuidList, type Action
 const eventSchema = z.object({
   title: z.string().min(2, "El título es obligatorio.").max(200),
   calendarId: uuid,
-  visibility: z.enum(["publico", "area", "privado"]),
+  visibility: z.enum(["publico", "area", "lideres", "privado"]),
 });
 
 export async function saveEvent(_prev: ActionState, fd: FormData): Promise<ActionState> {

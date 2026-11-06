@@ -43,7 +43,8 @@ export const ATTENDANCE = {
 
 export const VISIBILITY = {
   publico: { label: "Visible para todos", hint: "Aparece en el calendario general" },
-  area: { label: "Solo áreas involucradas", hint: "Integrantes de las áreas y la directiva" },
+  area: { label: "Solo áreas involucradas", hint: "Miembros, líderes y sublíderes de esas áreas, y la directiva" },
+  lideres: { label: "Líderes y directiva", hint: "Líderes y sublíderes de todas las áreas, y la directiva" },
   privado: { label: "Privado", hint: "Solo responsables, participantes y editores del calendario" },
 } as const;
 

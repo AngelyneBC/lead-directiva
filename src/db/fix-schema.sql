@@ -17,6 +17,9 @@ DO $$ BEGIN
   CREATE TYPE attendance_status AS ENUM ('presente', 'tarde', 'ausente', 'justificado');
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
+-- Visibilidad "Líderes y directiva" para eventos
+ALTER TYPE event_visibility ADD VALUE IF NOT EXISTS 'lideres';
+
 -- 2. Columnas que faltan en tablas existentes -------------------------------
 ALTER TABLE tasks              ADD COLUMN IF NOT EXISTS is_private    boolean NOT NULL DEFAULT false;
 ALTER TABLE events             ADD COLUMN IF NOT EXISTS updated_by    uuid REFERENCES users(id);

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, Lock, Plus, SlidersHorizontal } from "lucide-react";
+import { CalendarPlus, ChevronLeft, ChevronRight, Lock, Plus, SlidersHorizontal } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
 import { atLeast } from "@/lib/auth/permissions";
 import { getCalendarsForUser } from "@/lib/queries/common";
@@ -140,6 +140,12 @@ export default async function CalendarPage({
           </ButtonLink>
         )}
         {filters}
+        <Link
+          href="/calendario/suscribir"
+          className="mt-5 flex items-center gap-2 rounded-lg border border-zinc-200 px-2.5 py-2 text-sm text-zinc-700 hover:bg-zinc-100"
+        >
+          <CalendarPlus className="size-4" /> Agregar a Google Calendar
+        </Link>
       </aside>
 
       <div className="min-w-0 flex-1 space-y-4">
@@ -191,7 +197,12 @@ export default async function CalendarPage({
                 ))}
             </span>
           </summary>
-          <div className="border-t border-zinc-100 p-3">{filters}</div>
+          <div className="border-t border-zinc-100 p-3">
+            {filters}
+            <Link href="/calendario/suscribir" className="mt-4 flex items-center gap-2 px-2.5 text-sm text-zinc-700">
+              <CalendarPlus className="size-4" /> Agregar a Google Calendar
+            </Link>
+          </div>
         </details>
 
         {view === "month" ? (

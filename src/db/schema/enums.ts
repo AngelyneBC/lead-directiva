@@ -60,6 +60,7 @@ export const eventVisibilityEnum = pgEnum("event_visibility", [
   "publico",
   "area",
   "privado",
+  "lideres",
 ]);
 
 export const calendarTypeEnum = pgEnum("calendar_type", [

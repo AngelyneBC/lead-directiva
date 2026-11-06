@@ -1,7 +1,7 @@
 import { and, asc, eq, gt, ilike, inArray, lt, or } from "drizzle-orm";
 import { db } from "@/db";
 import { eventAreas, eventParticipants, eventReminders, events, users } from "@/db/schema";
-import { canEditEvent, canViewEvent, type SessionUser } from "@/lib/auth/permissions";
+import { canEditEvent, canViewEvent, type EventVisibility, type SessionUser } from "@/lib/auth/permissions";
 import { getActiveAreas, getCalendarsForUser, type CalendarWithLevel } from "./common";
 
 export type EventItem = {
@@ -12,7 +12,7 @@ export type EventItem = {
   startAt: Date;
   endAt: Date;
   allDay: boolean;
-  visibility: "publico" | "area" | "privado";
+  visibility: EventVisibility;
   calendarId: string;
   calendarName: string;
   calendarType: CalendarWithLevel["type"];
