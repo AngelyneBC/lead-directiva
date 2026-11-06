@@ -1,5 +1,8 @@
 -- Seed inicial para LEAD at ULima
--- Ejecutar en el SQL Editor de Neon DESPUÉS de npm run db:push
+-- RECOMENDADO: usar `npm run db:seed` (src/db/seed.ts). Además de esto crea el calendario
+-- general, uno por área, los calendarios privados y los administradores de ADMIN_EMAILS.
+-- Este archivo es solo una alternativa mínima para el SQL Editor de Neon (DESPUÉS de npm run db:push):
+-- sin calendarios, la sección Calendario quedará vacía.
 
 -- Ciclo actual
 INSERT INTO cycles (name, start_date, is_current)
@@ -13,13 +16,13 @@ INSERT INTO areas (name, slug, color, sort_order) VALUES
   ('Treasure', 'treasure', '#3B82F6', 3),
   ('Pilar Excelencia Femenina', 'pilar-excelencia-femenina', '#EC4899', 4),
   ('Pilar Academia', 'pilar-academia', '#8B5CF6', 5),
-  ('Pilar Liderazgo', 'pilar-liderazgo', '#EF4444', 6)
+  ('Pilar Liderazgo', 'pilar-liderazgo', '#dbd006', 6)
 ON CONFLICT (name) DO NOTHING;
 
 -- Usuarios de ejemplo (puedes cambiar emails)
 INSERT INTO users (email, full_name) VALUES
   ('yadira@leadulima.org', 'Yadira Beltrán'),
-  ('vp@leadulima.org', 'Vicepresidenta'),
+  ('vp@leadulima.org', 'Angelyne Alvarez'),
   ('adriana@leadulima.org', 'Adriana Callupe')
 ON CONFLICT (email) DO NOTHING;
 

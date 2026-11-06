@@ -1,0 +1,50 @@
+import { and, asc, eq, gte, sql } from "drizzle-orm";
+import { db } from "@/db";
+import { calendars, events, eventAreas, tasks, userRoles, users } from "@/db/schema";
+
+export async function getAreaMembers(areaId?: string) {
+  return db
+    .select({
+      userId: users.id,
+      fullName: users.fullName,
+      email: users.email,
+      avatarUrl: users.avatarUrl,
+      title: users.title,
+      role: userRoles.role,
+      areaId: userRoles.areaId,
+    })
+    .from(userRoles)
+    .innerJoin(users, eq(users.id, userRoles.userId))
+    .where(and(eq(users.isActive, true), areaId ? eq(userRoles.areaId, areaId) : sql`${userRoles.areaId} is not null`))
+    .orderBy(sql`case ${userRoles.role} when 'lider' then 0 when 'sublider' then 1 else 2 end`, asc(users.fullName));
+}
+
+/** Números por área: tareas abiertas / vencidas / completadas y eventos próximos (no privados) */
+export async function getAreaStats(today: string) {
+  const [taskRows, eventRows] = await Promise.all([
+    db
+      .select({
+        areaId: tasks.areaId,
+        open: sql<number>`count(*) filter (where ${tasks.status} not in ('completado','cancelado'))::int`,
+        overdue: sql<number>`count(*) filter (where ${tasks.status} not in ('completado','cancelado') and ${tasks.dueDate} < ${today})::int`,
+        done: sql<number>`count(*) filter (where ${tasks.status} = 'completado')::int`,
+        /** En proceso / revisión y NO vencidas (para que los grupos no se solapen) */
+        inProgress: sql<number>`count(*) filter (where ${tasks.status} in ('en_proceso','en_revision') and (${tasks.dueDate} is null or ${tasks.dueDate} >= ${today}))::int`,
+        total: sql<number>`count(*) filter (where ${tasks.status} <> 'cancelado')::int`,
+      })
+      .from(tasks)
+      .where(sql`${tasks.parentTaskId} is null and ${tasks.areaId} is not null`)
+      .groupBy(tasks.areaId),
+    db
+      .select({
+        areaId: sql<string>`coalesce(${eventAreas.areaId}, ${calendars.areaId})`,
+        n: sql<number>`count(distinct ${events.id})::int`,
+      })
+      .from(events)
+      .innerJoin(calendars, eq(calendars.id, events.calendarId))
+      .leftJoin(eventAreas, eq(eventAreas.eventId, events.id))
+      .where(and(gte(events.startAt, new Date()), sql`${calendars.type} <> 'private'`, eq(events.visibility, "publico")))
+      .groupBy(sql`coalesce(${eventAreas.areaId}, ${calendars.areaId})`),
+  ]);
+  return { taskRows, eventRows };
+}

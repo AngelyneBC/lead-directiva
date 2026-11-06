@@ -1,127 +1,66 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { createBitacoraEntry } from "@/lib/actions/seguimiento";
-import { cn } from "@/lib/utils";
+import { createBitacoraEntry, type CreateBitacoraInput } from "@/lib/actions/seguimiento";
+import { AREA_STATUS, NOVEDAD_TIPO } from "@/lib/labels";
+import { Button, FormError } from "@/components/ui";
 
-type Area = {
-  id: string;
-  name: string;
-  color: string;
-};
+type Area = { id: string; name: string };
 
-const TIPOS = [
-  { value: "avance", label: "Avance" },
-  { value: "dificultad", label: "Dificultad" },
-  { value: "pedido_de_apoyo", label: "Pedido de apoyo" },
-  { value: "acuerdo", label: "Acuerdo" },
-  { value: "otro", label: "Otro" },
-] as const;
-
-const ESTADOS = [
-  { value: "", label: "— Sin cambio —" },
-  { value: "completado", label: "Completado" },
-  { value: "va_bien", label: "Va bien" },
-  { value: "con_dificultades", label: "Con dificultades" },
-  { value: "en_riesgo", label: "En riesgo" },
-] as const;
-
-export function BitacoraForm({
-  areas,
-  onSuccess,
-}: {
-  areas: Area[];
-  onSuccess?: () => void;
-}) {
+/** `today` viene del servidor (hora de Lima) para no proponer el día equivocado de noche */
+export function BitacoraForm({ areas, today }: { areas: Area[]; today: string }) {
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
-
-  const today = new Date().toISOString().slice(0, 10);
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError(null);
     setSuccess(false);
-
     const form = e.currentTarget;
-    const formData = new FormData(form);
+    const fd = new FormData(form);
+    const get = (k: string) => String(fd.get(k) ?? "").trim();
 
-    const areaId = formData.get("areaId") as string;
-    const date = formData.get("date") as string;
-    const tipo = formData.get("tipo") as CreateBitacoraInput["tipo"];
-    const whatHappened = (formData.get("whatHappened") as string).trim();
-    const nextStep = (formData.get("nextStep") as string).trim() || undefined;
-    const areaStatusRaw = formData.get("areaStatus") as string;
-    const areaStatus = areaStatusRaw
-      ? (areaStatusRaw as CreateBitacoraInput["areaStatus"])
-      : null;
-
-    if (!areaId || !whatHappened) {
-      setError("Área y descripción son obligatorios.");
+    const input: CreateBitacoraInput = {
+      areaId: get("areaId"),
+      date: get("date"),
+      tipo: get("tipo") as CreateBitacoraInput["tipo"],
+      whatHappened: get("whatHappened"),
+      nextStep: get("nextStep") || undefined,
+      areaStatus: (get("areaStatus") || null) as CreateBitacoraInput["areaStatus"],
+    };
+    if (!input.areaId || !input.whatHappened) {
+      setError("Área y descripción son obligatorias.");
       return;
     }
 
     startTransition(async () => {
-      const result = await createBitacoraEntry({
-        areaId,
-        date,
-        tipo,
-        whatHappened,
-        nextStep,
-        areaStatus,
-      });
-
+      const result = await createBitacoraEntry(input);
       if (result.error) {
         setError(result.error);
-      } else {
-        setSuccess(true);
-        form.reset();
-        // Restaurar fecha de hoy
-        (form.elements.namedItem("date") as HTMLInputElement).value = today;
-        onSuccess?.();
-        setTimeout(() => setSuccess(false), 2500);
+        return;
       }
+      setSuccess(true);
+      form.reset();
+      setTimeout(() => setSuccess(false), 2500);
     });
   }
 
   return (
-    <form
-      onSubmit={handleSubmit}
-      className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 shadow-sm"
-    >
+    <form onSubmit={handleSubmit} className="card space-y-4 p-5">
       <div className="flex items-center justify-between">
-        <h3 className="font-semibold text-slate-900">Nueva novedad</h3>
-        {success && (
-          <span className="text-sm text-emerald-600 font-medium">
-            ✓ Guardado
-          </span>
-        )}
+        <h2 className="text-sm font-semibold text-zinc-900">Nueva novedad</h2>
+        {success && <span className="text-sm font-medium text-emerald-600">✓ Guardado</span>}
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div>
-          <label className="block text-xs font-medium text-slate-600 mb-1">
-            Fecha
-          </label>
-          <input
-            type="date"
-            name="date"
-            defaultValue={today}
-            required
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-          />
+          <label className="label" htmlFor="bit-date">Fecha</label>
+          <input id="bit-date" type="date" name="date" defaultValue={today} max={today} required className="field" />
         </div>
-
         <div>
-          <label className="block text-xs font-medium text-slate-600 mb-1">
-            Área / Pilar
-          </label>
-          <select
-            name="areaId"
-            required
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-          >
+          <label className="label" htmlFor="bit-area">Área / Pilar</label>
+          <select id="bit-area" name="areaId" required defaultValue={areas.length === 1 ? areas[0].id : ""} className="field">
             <option value="">Seleccionar…</option>
             {areas.map((a) => (
               <option key={a.id} value={a.id}>
@@ -130,20 +69,12 @@ export function BitacoraForm({
             ))}
           </select>
         </div>
-
         <div>
-          <label className="block text-xs font-medium text-slate-600 mb-1">
-            Tipo de novedad
-          </label>
-          <select
-            name="tipo"
-            required
-            defaultValue="avance"
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-          >
-            {TIPOS.map((t) => (
-              <option key={t.value} value={t.value}>
-                {t.label}
+          <label className="label" htmlFor="bit-tipo">Tipo de novedad</label>
+          <select id="bit-tipo" name="tipo" required defaultValue="avance" className="field">
+            {(Object.keys(NOVEDAD_TIPO) as (keyof typeof NOVEDAD_TIPO)[]).map((t) => (
+              <option key={t} value={t}>
+                {NOVEDAD_TIPO[t].label}
               </option>
             ))}
           </select>
@@ -151,84 +82,46 @@ export function BitacoraForm({
       </div>
 
       <div>
-        <label className="block text-xs font-medium text-slate-600 mb-1">
+        <label className="label" htmlFor="bit-what">
           ¿Qué pasó? <span className="text-red-500">*</span>
         </label>
         <textarea
+          id="bit-what"
           name="whatHappened"
           required
           rows={2}
+          maxLength={2000}
           placeholder="Describe en una o dos líneas lo que ocurrió…"
-          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
+          className="field resize-none"
         />
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
-          <label className="block text-xs font-medium text-slate-600 mb-1">
-            Siguiente paso (opcional)
-          </label>
-          <input
-            type="text"
-            name="nextStep"
-            placeholder="Qué sigue…"
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-          />
+          <label className="label" htmlFor="bit-next">Siguiente paso (opcional)</label>
+          <input id="bit-next" type="text" name="nextStep" maxLength={1000} placeholder="Qué sigue…" className="field" />
         </div>
-
         <div>
-          <label className="block text-xs font-medium text-slate-600 mb-1">
-            ¿Cómo va el área? (solo si cambió)
-          </label>
-          <select
-            name="areaStatus"
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-          >
-            {ESTADOS.map((e) => (
-              <option key={e.value} value={e.value}>
-                {e.label}
-              </option>
-            ))}
+          <label className="label" htmlFor="bit-status">¿Cómo va el área? (solo si cambió)</label>
+          <select id="bit-status" name="areaStatus" defaultValue="" className="field">
+            <option value="">— Sin cambio —</option>
+            {(Object.keys(AREA_STATUS) as (keyof typeof AREA_STATUS)[])
+              .filter((s) => s !== "sin_novedades")
+              .map((s) => (
+                <option key={s} value={s}>
+                  {AREA_STATUS[s].label}
+                </option>
+              ))}
           </select>
         </div>
       </div>
 
-      {error && (
-        <p className="text-sm text-red-600 bg-red-50 rounded-lg px-3 py-2">
-          {error}
-        </p>
-      )}
-
+      <FormError message={error} />
       <div className="flex justify-end">
-        <button
-          type="submit"
-          disabled={isPending}
-          className={cn(
-            "px-4 py-2 rounded-lg text-sm font-medium text-white transition",
-            isPending
-              ? "bg-blue-400 cursor-not-allowed"
-              : "bg-blue-600 hover:bg-blue-700"
-          )}
-        >
+        <Button type="submit" disabled={isPending}>
           {isPending ? "Guardando…" : "Registrar novedad"}
-        </button>
+        </Button>
       </div>
     </form>
   );
 }
-
-// Tipo auxiliar para el form
-type CreateBitacoraInput = {
-  areaId: string;
-  date: string;
-  tipo: "avance" | "dificultad" | "pedido_de_apoyo" | "acuerdo" | "otro";
-  whatHappened: string;
-  nextStep?: string;
-  areaStatus?:
-    | "completado"
-    | "va_bien"
-    | "con_dificultades"
-    | "en_riesgo"
-    | "sin_novedades"
-    | null;
-};

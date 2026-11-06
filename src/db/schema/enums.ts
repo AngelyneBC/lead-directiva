@@ -67,3 +67,30 @@ export const calendarTypeEnum = pgEnum("calendar_type", [
   "area",
   "private",
 ]);
+
+/** Nivel de acceso a un calendario (inspirado en Vikunja: read / write / admin) */
+export const accessLevelEnum = pgEnum("access_level", ["ver", "editar", "administrar"]);
+
+export const attendanceStatusEnum = pgEnum("attendance_status", [
+  "presente",
+  "tarde",
+  "ausente",
+  "justificado",
+]);
+
+export const requestTypeEnum = pgEnum("request_type", [
+  "apoyo",
+  "difusion",
+  "colaboracion",
+  "aprobacion",
+  "otro",
+]);
+
+export const requestStatusEnum = pgEnum("request_status", [
+  "pendiente",
+  "en_proceso",
+  "aprobada",
+  "rechazada",
+  "completada",
+  "cancelada",
+]);

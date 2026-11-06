@@ -1,0 +1,44 @@
+import { notFound } from "next/navigation";
+import { requireUser } from "@/lib/auth/session";
+import { can } from "@/lib/auth/permissions";
+import { getActiveAreas, getActiveUsers } from "@/lib/queries/common";
+import { getTaskDetail } from "@/lib/queries/tasks";
+import { TaskForm } from "@/components/tasks/task-form";
+import { PageHeader } from "@/components/ui";
+
+export const metadata = { title: "Editar tarea" };
+
+export default async function EditTaskPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
+  const user = await requireUser();
+  const task = await getTaskDetail(user, id);
+  if (!task || !task.canManage) notFound();
+  const [areas, users] = await Promise.all([getActiveAreas(), getActiveUsers()]);
+  const allowed = can(user, "manage_all_tasks")
+    ? areas
+    : areas.filter((a) => user.areaIds.includes(a.id) || a.id === task.areaId);
+
+  return (
+    <div className="mx-auto max-w-3xl">
+      <PageHeader title="Editar tarea" />
+      <TaskForm
+        cancelHref={`/tareas/${id}`}
+        areas={allowed}
+        users={users}
+        values={{
+          id,
+          parentTaskId: task.parentTaskId ?? undefined,
+          title: task.title,
+          description: task.description ?? "",
+          areaId: task.areaId ?? "",
+          status: task.status,
+          priority: task.priority,
+          dueDate: task.dueDate ?? "",
+          isPrivate: task.isPrivate,
+          assignees: task.assignees.map((a) => a.id),
+        }}
+      />
+    </div>
+  );
+}

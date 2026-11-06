@@ -1,111 +1,109 @@
-# LEAD at ULima – Plataforma Interna de Directiva
+# LEAD at ULima – Plataforma interna de la directiva
 
-Plataforma interna para la directiva de LEAD at ULima.  
-Incluye: Seguimiento/Bitácora (reemplazo del Excel), Calendarios multi-área, Tareas, Agenda de Directiva, Dashboard por permisos, etc.
+Calendarios multi-área, eventos, tareas, solicitudes y aprobaciones, comunicados, notificaciones,
+reportes y seguimiento (bitácora). Funciona en celular y computadora.
 
 ## Stack
 
-- **Next.js 15** (App Router) + TypeScript
-- **Neon** (PostgreSQL)
-- **Drizzle ORM**
-- Tailwind CSS + shadcn/ui (próximo)
+- **Next.js 15** (App Router, Server Actions) + TypeScript
+- **Neon** (PostgreSQL) + **Drizzle ORM**
+- **Auth.js v5**: inicio de sesión con Google y/o Microsoft
+- Tailwind CSS 4 · lucide-react
 - Deploy en **Vercel**
 
-## Estructura del proyecto
+## Cómo funciona el acceso
 
-```
-src/
-├── app/                  # App Router
-│   ├── (dashboard)/      # Rutas protegidas
-│   ├── api/
-│   └── auth/
-├── components/
-├── db/
-│   ├── schema/           # Drizzle schema (enums, users, areas, bitácora, calendars, tasks...)
-│   ├── migrations/
-│   └── index.ts          # Cliente de Neon
-├── lib/
-│   └── utils.ts
-└── types/
-```
+Nadie se registra solo. El administrador agrega el **correo** de cada integrante en
+*Administración → Usuarios* y le asigna sus roles. Esa persona entra con su cuenta de Google o
+Microsoft de ese mismo correo. Si el correo no está registrado (o la cuenta está desactivada), no entra.
 
-## Setup rápido
+El primer administrador se define con `ADMIN_EMAILS` en `.env.local`.
 
-### 1. Instalar dependencias
+### Roles
+
+| Rol               | Alcance                | Permisos por defecto |
+|-------------------|------------------------|----------------------|
+| `admin`           | Toda la organización   | Todo |
+| `presidencia`     | Toda la organización   | Ver todo, editar todos los calendarios y tareas, aprobar, comunicados, reportes |
+| `vicepresidencia` | Toda la organización   | Igual que Presidencia |
+| `lider`           | Un área                | Crear/editar eventos y tareas de su área, comunicados, reportes, seguimiento |
+| `sublider`        | Un área                | Crear/editar eventos y tareas de su área |
+| `miembro`         | Un área                | Ver, trabajar en sus tareas, comentar, enviar solicitudes |
+
+Una persona puede tener varios roles (ej. Líder de Marketing + Miembro de Academia).
+Cada usuario puede tener **permisos personalizados** que suman o quitan permisos al rol.
+
+### Calendarios
+
+- **Vista general**: junta automáticamente los eventos de todas las áreas (cada una con su color).
+- **Uno por área**: se crea solo al crear el área.
+- **Privados** (Presidencia, Vicepresidencia, Reuniones internas…): solo los ven las personas o roles
+  con acceso (*Administración → Calendarios*), con nivel Ver / Editar / Administrar.
+- Cada evento puede ser público, solo para las áreas involucradas o privado.
+
+## Puesta en marcha
 
 ```bash
 cd lead-ulima
 npm install
-```
-
-### 2. Configurar Neon
-
-1. Crea un proyecto en https://neon.tech
-2. Copia la connection string
-3. Crea el archivo `.env.local`:
-
-```bash
-cp .env.example .env.local
-```
-
-Pega tu `DATABASE_URL` en `.env.local`.
-
-### 3. Crear las tablas
-
-Opción A – Push directo (recomendado al inicio):
-
-```bash
-npm run db:push
-```
-
-Opción B – Generar migraciones:
-
-```bash
-npm run db:generate
-npm run db:migrate
-```
-
-### 4. Datos iniciales
-
-Puedes ejecutar el script SQL completo (áreas + ciclo actual) directamente en el SQL Editor de Neon.
-
-### 5. Desarrollo
-
-```bash
+cp .env.example .env.local     # completa DATABASE_URL, AUTH_SECRET, ADMIN_EMAILS…
+npx auth secret                # genera AUTH_SECRET
+npm run db:push                # crea / actualiza las tablas en Neon
+npm run db:seed                # áreas, calendarios y primer admin
 npm run dev
 ```
 
-Abre http://localhost:3000
+Abre http://localhost:3000. Con `AUTH_DEV_LOGIN="true"` (solo en desarrollo) puedes entrar
+escribiendo un correo registrado, sin configurar Google.
 
-## Roles del sistema
+### Google (recomendado)
 
-| Rol               | Descripción                                      |
-|-------------------|--------------------------------------------------|
-| `admin`           | Acceso total (tú y Chief of Staff)               |
-| `presidencia`     | Yadira                                           |
-| `vicepresidencia` | Tú                                               |
-| `chief_of_staff`  | Adriana                                          |
-| `lider`           | Jefe de Área o Director de Pilar                 |
-| `sublider`        | Sublíder del área/pilar                          |
-| `miembro`         | Miembro normal                                   |
+1. https://console.cloud.google.com → APIs y servicios → Credenciales → *Crear ID de cliente OAuth* (aplicación web).
+2. URI de redirección autorizada: `http://localhost:3000/api/auth/callback/google` y
+   `https://TU-DOMINIO/api/auth/callback/google`.
+3. Copia el ID y el secreto a `AUTH_GOOGLE_ID` y `AUTH_GOOGLE_SECRET`.
 
-Una persona puede tener **varios roles** al mismo tiempo (ej. `admin` + `vicepresidencia`).
+### Microsoft (opcional)
 
-## Próximos pasos recomendados
+Para correos institucionales de Microsoft 365: registra una app en Microsoft Entra ID, con la redirección
+`/api/auth/callback/microsoft-entra-id`, y completa las variables `AUTH_MICROSOFT_ENTRA_ID_*`.
 
-1. Configurar Auth (Auth.js o Clerk)
-2. Crear layout del dashboard + navegación
-3. Módulo **Bitácora / Seguimiento** (prioridad #1)
-4. Dashboard semanal + estado de áreas
-5. Calendarios + Eventos
-6. Tareas
+### Vercel
 
-## Comandos útiles
+Configura las mismas variables de entorno (sin `AUTH_DEV_LOGIN`). `vercel.json` programa
+`/api/cron/reminders` una vez al día; define `CRON_SECRET`. Las alertas también se generan cada vez que
+alguien abre la app.
+
+## Módulos
+
+| Ruta | Qué hace |
+|------|----------|
+| `/` | Dashboard personal: tareas, por vencer, vencidas, próximos eventos, actividad de su área, comunicados, solicitudes por atender |
+| `/calendario` | Mes / semana / día, filtros por calendario, vista general |
+| `/calendario/eventos/[id]` | Detalle: horario, ubicación, áreas, responsables, participantes, recordatorios, asistencia, archivos |
+| `/tareas` | Mis tareas / mi área / vista general, en lista o tablero (arrastrar y soltar) |
+| `/tareas/[id]` | Subtareas, comentarios, archivos, historial, estado |
+| `/solicitudes` | Pedidos entre áreas y propuestas para aprobación de Presidencia/VP, con seguimiento |
+| `/comunicados` | Anuncios para todos o por área (notifica a los destinatarios) |
+| `/notificaciones` | Asignaciones, cambios de eventos, comunicados, recordatorios, tareas vencidas |
+| `/buscar` | Buscador general: eventos, tareas, comunicados, solicitudes, documentos |
+| `/historial` | Registro de actividades y modificaciones |
+| `/reportes` | Avance por área, asistencia, solicitudes |
+| `/seguimiento` | Bitácora semanal y agenda de la directiva |
+| `/admin/*` | Usuarios, áreas y accesos a calendarios |
+
+Los archivos adjuntos (máx. 4 MB) se guardan en la base de datos. Si en el futuro se necesitan
+archivos más grandes, conviene pasar a Vercel Blob.
+
+## Comandos
 
 ```bash
-npm run db:studio     # Abrir Drizzle Studio
-npm run db:generate   # Generar migraciones
-npm run db:push       # Aplicar schema a Neon
+npm run dev          # desarrollo
+npm run build        # compilar
+npm run typecheck    # revisar tipos
+npm run db:push      # aplicar el schema a Neon
+npm run db:seed      # datos iniciales (idempotente)
+npm run db:studio    # Drizzle Studio
 ```
 
 ---

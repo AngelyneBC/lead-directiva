@@ -1,41 +1,39 @@
 "use client";
 
-import { useTransition } from "react";
+import { useOptimistic, useState, useTransition } from "react";
 import { updateAgendaStatus } from "@/lib/actions/seguimiento";
+import { AGENDA_ESTADO } from "@/lib/labels";
 
-const OPTIONS = [
-  { value: "por_hacer", label: "Por hacer" },
-  { value: "en_curso", label: "En curso" },
-  { value: "hecho", label: "Hecho" },
-  { value: "cancelado", label: "Cancelado" },
-] as const;
+type Estado = keyof typeof AGENDA_ESTADO;
 
-export function AgendaStatusSelect({
-  id,
-  currentStatus,
-}: {
-  id: string;
-  currentStatus: string;
-}) {
+export function AgendaStatusSelect({ id, currentStatus }: { id: string; currentStatus: string }) {
   const [isPending, startTransition] = useTransition();
+  const [current, setCurrent] = useOptimistic(currentStatus);
+  const [error, setError] = useState<string | null>(null);
 
   return (
-    <select
-      value={currentStatus}
-      disabled={isPending}
-      onChange={(e) => {
-        const status = e.target.value as any;
-        startTransition(async () => {
-          await updateAgendaStatus(id, status);
-        });
-      }}
-      className="text-xs rounded-lg border border-slate-300 px-2 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50"
-    >
-      {OPTIONS.map((o) => (
-        <option key={o.value} value={o.value}>
-          {o.label}
-        </option>
-      ))}
-    </select>
+    <span className="inline-flex flex-col">
+      <select
+        value={current}
+        disabled={isPending}
+        onChange={(e) => {
+          const status = e.target.value as Estado;
+          setError(null);
+          startTransition(async () => {
+            setCurrent(status);
+            const r = await updateAgendaStatus(id, status);
+            if (r.error) setError(r.error);
+          });
+        }}
+        className="rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-xs focus:ring-2 focus:ring-brand-500/20 focus:outline-none disabled:opacity-50"
+      >
+        {(Object.keys(AGENDA_ESTADO) as Estado[]).map((k) => (
+          <option key={k} value={k}>
+            {AGENDA_ESTADO[k].label}
+          </option>
+        ))}
+      </select>
+      {error && <span className="mt-1 text-xs text-red-600">{error}</span>}
+    </span>
   );
 }

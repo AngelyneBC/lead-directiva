@@ -1,0 +1,85 @@
+import { cache } from "react";
+import { asc, eq } from "drizzle-orm";
+import { db } from "@/db";
+import { areas, calendarAccess, calendars, userRoles, users } from "@/db/schema";
+import { calendarLevel, type AccessLevel, type SessionUser } from "@/lib/auth/permissions";
+
+export const DEFAULT_COLOR = "#6366F1";
+
+export type AreaLite = { id: string; name: string; slug: string; color: string };
+
+export const getActiveAreas = cache(async (): Promise<AreaLite[]> => {
+  return db
+    .select({ id: areas.id, name: areas.name, slug: areas.slug, color: areas.color })
+    .from(areas)
+    .where(eq(areas.isActive, true))
+    .orderBy(asc(areas.sortOrder), asc(areas.name));
+});
+
+export type UserLite = {
+  id: string;
+  fullName: string;
+  email: string;
+  avatarUrl: string | null;
+  title: string | null;
+  areaIds: string[];
+};
+
+/** Personas activas (para selectores de responsables / asignados) */
+export const getActiveUsers = cache(async (): Promise<UserLite[]> => {
+  const [rows, roles] = await Promise.all([
+    db
+      .select({
+        id: users.id,
+        fullName: users.fullName,
+        email: users.email,
+        avatarUrl: users.avatarUrl,
+        title: users.title,
+      })
+      .from(users)
+      .where(eq(users.isActive, true))
+      .orderBy(asc(users.fullName)),
+    db.select({ userId: userRoles.userId, areaId: userRoles.areaId }).from(userRoles),
+  ]);
+  return rows.map((u) => ({
+    ...u,
+    areaIds: [...new Set(roles.filter((r) => r.userId === u.id && r.areaId).map((r) => r.areaId as string))],
+  }));
+});
+
+export type CalendarWithLevel = {
+  id: string;
+  name: string;
+  type: "general" | "area" | "private";
+  areaId: string | null;
+  ownerId: string | null;
+  color: string;
+  level: AccessLevel;
+};
+
+/** Calendarios que el usuario puede ver, con su nivel de acceso */
+export const getCalendarsForUser = cache(async (user: SessionUser): Promise<CalendarWithLevel[]> => {
+  const [cals, access, areaRows] = await Promise.all([
+    db.select().from(calendars).where(eq(calendars.isActive, true)),
+    db.select().from(calendarAccess),
+    getActiveAreas(),
+  ]);
+  const areaById = new Map(areaRows.map((a) => [a.id, a]));
+  const typeOrder = { general: 0, area: 1, private: 2 } as const;
+
+  return cals
+    .filter((c) => c.type !== "area" || !c.areaId || areaById.has(c.areaId))
+    .map((c) => ({
+      id: c.id,
+      name: c.name,
+      type: c.type,
+      areaId: c.areaId,
+      ownerId: c.ownerId,
+      color: c.color || (c.areaId ? areaById.get(c.areaId)?.color : null) || DEFAULT_COLOR,
+      level: calendarLevel(user, c, access),
+    }))
+    .filter((c) => c.level !== "none")
+    .sort((a, b) => typeOrder[a.type] - typeOrder[b.type] || a.name.localeCompare(b.name));
+});
+
+export { initials } from "@/lib/utils";

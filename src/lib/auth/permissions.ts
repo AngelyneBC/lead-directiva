@@ -1,0 +1,238 @@
+import type { UserRole } from "@/types";
+
+/* ───────────── Roles ───────────── */
+
+export const ROLE_LABELS: Record<UserRole, string> = {
+  admin: "Administrador",
+  presidencia: "Presidencia",
+  vicepresidencia: "Vicepresidencia",
+  chief_of_staff: "Chief of Staff",
+  lider: "Líder",
+  sublider: "Sublíder",
+  miembro: "Miembro",
+};
+
+/** Roles que el admin puede asignar desde la interfaz */
+export const ASSIGNABLE_ROLES: UserRole[] = [
+  "admin",
+  "presidencia",
+  "vicepresidencia",
+  "chief_of_staff",
+  "lider",
+  "sublider",
+  "miembro",
+];
+
+/** Roles que siempre van ligados a un área */
+export const AREA_ROLES: UserRole[] = ["lider", "sublider", "miembro"];
+
+const DIRECTIVA: UserRole[] = ["admin", "presidencia", "vicepresidencia", "chief_of_staff"];
+
+/* ───────────── Permisos personalizables ───────────── */
+
+export const CAPABILITIES = [
+  { key: "manage_users", label: "Administrar usuarios, áreas y calendarios" },
+  { key: "manage_all_events", label: "Editar eventos de todas las áreas" },
+  { key: "manage_all_tasks", label: "Gestionar tareas de todas las áreas" },
+  { key: "announce", label: "Publicar comunicados" },
+  { key: "approve", label: "Aprobar propuestas y solicitudes" },
+  { key: "reports", label: "Ver reportes" },
+  { key: "view_all_activity", label: "Ver todo el historial" },
+  { key: "seguimiento", label: "Acceso a Seguimiento / Bitácora" },
+] as const;
+
+export type Capability = (typeof CAPABILITIES)[number]["key"];
+
+const ROLE_CAPS: Record<UserRole, Capability[]> = {
+  admin: CAPABILITIES.map((c) => c.key),
+  presidencia: ["manage_all_events", "manage_all_tasks", "announce", "approve", "reports", "view_all_activity", "seguimiento"],
+  vicepresidencia: ["manage_all_events", "manage_all_tasks", "announce", "approve", "reports", "view_all_activity", "seguimiento"],
+  chief_of_staff: ["manage_all_events", "manage_all_tasks", "announce", "reports", "view_all_activity", "seguimiento"],
+  lider: ["announce", "reports", "seguimiento"],
+  sublider: [],
+  miembro: [],
+};
+
+export function defaultCapsFor(roles: UserRole[]): Set<Capability> {
+  const s = new Set<Capability>();
+  roles.forEach((r) => ROLE_CAPS[r]?.forEach((c) => s.add(c)));
+  return s;
+}
+
+/* ───────────── Usuario en sesión ───────────── */
+
+export type SessionUser = {
+  id: string;
+  email: string;
+  fullName: string;
+  title: string | null;
+  avatarUrl: string | null;
+  roles: { role: UserRole; areaId: string | null }[];
+  /** Áreas a las que pertenece (cualquier rol) */
+  areaIds: string[];
+  /** Áreas donde es líder o sublíder */
+  leadAreaIds: string[];
+  caps: Capability[];
+  isAdmin: boolean;
+  /** Admin, Presidencia, Vicepresidencia (y Chief of Staff) */
+  isDirectiva: boolean;
+};
+
+export function buildSessionUser(
+  u: { id: string; email: string; fullName: string; title: string | null; avatarUrl: string | null },
+  roles: { role: UserRole; areaId: string | null }[],
+  overrides: { action: string; granted: boolean }[]
+): SessionUser {
+  const roleNames = roles.map((r) => r.role);
+  const caps = defaultCapsFor(roleNames);
+  for (const o of overrides) {
+    if (!CAPABILITIES.some((c) => c.key === o.action)) continue;
+    if (o.granted) caps.add(o.action as Capability);
+    else caps.delete(o.action as Capability);
+  }
+  const isAdmin = roleNames.includes("admin");
+  return {
+    ...u,
+    roles,
+    areaIds: [...new Set(roles.map((r) => r.areaId).filter((x): x is string => !!x))],
+    leadAreaIds: [
+      ...new Set(
+        roles
+          .filter((r) => (r.role === "lider" || r.role === "sublider") && r.areaId)
+          .map((r) => r.areaId as string)
+      ),
+    ],
+    caps: [...caps],
+    isAdmin,
+    isDirectiva: roleNames.some((r) => DIRECTIVA.includes(r)),
+  };
+}
+
+export function can(user: SessionUser, cap: Capability) {
+  return user.isAdmin || user.caps.includes(cap);
+}
+
+export function hasRole(user: SessionUser, role: UserRole) {
+  return user.roles.some((r) => r.role === role);
+}
+
+/* ───────────── Calendarios ───────────── */
+
+export type AccessLevel = "none" | "ver" | "editar" | "administrar";
+const LEVEL_RANK: Record<AccessLevel, number> = { none: 0, ver: 1, editar: 2, administrar: 3 };
+export const atLeast = (l: AccessLevel, min: AccessLevel) => LEVEL_RANK[l] >= LEVEL_RANK[min];
+const maxLevel = (a: AccessLevel, b: AccessLevel) => (LEVEL_RANK[a] >= LEVEL_RANK[b] ? a : b);
+
+export type CalendarLike = {
+  id: string;
+  type: "general" | "area" | "private";
+  areaId: string | null;
+  ownerId: string | null;
+};
+export type CalendarAccessRow = {
+  calendarId: string;
+  userId: string | null;
+  role: UserRole | null;
+  level: "ver" | "editar" | "administrar";
+};
+
+export function calendarLevel(user: SessionUser, cal: CalendarLike, access: CalendarAccessRow[]): AccessLevel {
+  if (user.isAdmin) return "administrar";
+  let level: AccessLevel = "none";
+  if (cal.type === "general") {
+    level = can(user, "manage_all_events") ? "editar" : "ver";
+  } else if (cal.type === "area") {
+    level =
+      can(user, "manage_all_events") || (cal.areaId && user.leadAreaIds.includes(cal.areaId)) ? "editar" : "ver";
+  } else if (cal.ownerId === user.id) {
+    level = "administrar";
+  }
+  const roleNames = user.roles.map((r) => r.role);
+  for (const a of access) {
+    if (a.calendarId !== cal.id) continue;
+    if (a.userId === user.id || (a.role && roleNames.includes(a.role))) level = maxLevel(level, a.level);
+  }
+  return level;
+}
+
+/* ───────────── Eventos ───────────── */
+
+export function canViewEvent(
+  user: SessionUser,
+  ev: { visibility: "publico" | "area" | "privado"; createdBy: string | null },
+  level: AccessLevel,
+  areaIds: string[],
+  participantIds: string[]
+) {
+  if (level === "none") return false;
+  const involved = ev.createdBy === user.id || participantIds.includes(user.id);
+  if (ev.visibility === "privado") return atLeast(level, "editar") || involved;
+  if (ev.visibility === "area")
+    return user.isDirectiva || atLeast(level, "editar") || involved || areaIds.some((a) => user.areaIds.includes(a));
+  return true;
+}
+
+export function canEditEvent(user: SessionUser, ev: { createdBy: string | null }, level: AccessLevel) {
+  return atLeast(level, "editar") || (ev.createdBy === user.id && level !== "none");
+}
+
+/* ───────────── Tareas ───────────── */
+
+type TaskLike = { isPrivate: boolean; areaId: string | null; createdBy: string | null };
+
+export function canManageTask(user: SessionUser, t: TaskLike) {
+  return (
+    can(user, "manage_all_tasks") ||
+    t.createdBy === user.id ||
+    (!!t.areaId && user.leadAreaIds.includes(t.areaId))
+  );
+}
+
+export function canViewTask(user: SessionUser, t: TaskLike, assigneeIds: string[]) {
+  if (!t.isPrivate) return true;
+  return user.isDirectiva || canManageTask(user, t) || assigneeIds.includes(user.id);
+}
+
+/** Puede cambiar estado, comentar, adjuntar y gestionar subtareas */
+export function canWorkOnTask(user: SessionUser, t: TaskLike, assigneeIds: string[]) {
+  return canManageTask(user, t) || assigneeIds.includes(user.id);
+}
+
+/** ¿Puede crear tareas para esta área? (null = tarea sin área / personal) */
+export function canCreateTaskIn(user: SessionUser, areaId: string | null) {
+  if (!areaId) return true;
+  return can(user, "manage_all_tasks") || user.areaIds.includes(areaId);
+}
+
+/* ───────────── Solicitudes ───────────── */
+
+type RequestLike = {
+  createdBy: string | null;
+  fromAreaId: string | null;
+  toAreaId: string | null;
+  toRole: UserRole | null;
+};
+
+export function canViewRequest(user: SessionUser, r: RequestLike) {
+  return (
+    user.isDirectiva ||
+    can(user, "approve") ||
+    r.createdBy === user.id ||
+    (!!r.fromAreaId && user.areaIds.includes(r.fromAreaId)) ||
+    (!!r.toAreaId && user.areaIds.includes(r.toAreaId))
+  );
+}
+
+/** ¿Puede responder / cambiar el estado de la solicitud? */
+export function canRespondRequest(user: SessionUser, r: RequestLike) {
+  if (user.isAdmin) return true;
+  if (r.toRole) return can(user, "approve") && hasRole(user, r.toRole);
+  if (r.toAreaId) return user.leadAreaIds.includes(r.toAreaId) || can(user, "manage_all_tasks");
+  return user.isDirectiva;
+}
+
+/* ───────────── Comunicados ───────────── */
+
+export function canViewAnnouncement(user: SessionUser, a: { areaId: string | null }) {
+  return !a.areaId || user.isDirectiva || user.areaIds.includes(a.areaId);
+}

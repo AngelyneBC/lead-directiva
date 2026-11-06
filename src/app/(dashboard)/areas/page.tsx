@@ -1,0 +1,70 @@
+import Link from "next/link";
+import { LayoutGrid } from "lucide-react";
+import { requireUser } from "@/lib/auth/session";
+import { getActiveAreas } from "@/lib/queries/common";
+import { getAreaMembers, getAreaStats } from "@/lib/queries/areas";
+import { todayKey } from "@/lib/dates";
+import { AvatarStack, Card, EmptyState, PageHeader } from "@/components/ui";
+
+export const metadata = { title: "Áreas" };
+
+export default async function AreasPage() {
+  const user = await requireUser();
+  const [areas, members, stats] = await Promise.all([getActiveAreas(), getAreaMembers(), getAreaStats(todayKey())]);
+
+  return (
+    <div>
+      <PageHeader title="Áreas" description="Equipos, pendientes y próximas actividades de cada área." />
+      {areas.length === 0 ? (
+        <Card>
+          <EmptyState icon={<LayoutGrid className="size-10" />} title="No hay áreas configuradas" />
+        </Card>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {areas.map((a) => {
+            const team = members.filter((m) => m.areaId === a.id);
+            const leaders = team.filter((m) => m.role === "lider");
+            const s = stats.taskRows.find((t) => t.areaId === a.id);
+            const ev = stats.eventRows.find((e) => e.areaId === a.id)?.n ?? 0;
+            const mine = user.areaIds.includes(a.id);
+            return (
+              <Link key={a.id} href={`/areas/${a.slug}`} className="card group overflow-hidden transition hover:border-zinc-300 hover:shadow-sm">
+                <div className="h-1.5" style={{ backgroundColor: a.color }} />
+                <div className="p-5">
+                  <div className="flex items-start justify-between gap-2">
+                    <h2 className="font-semibold text-zinc-900">{a.name}</h2>
+                    {mine && <span className="rounded-md bg-brand-50 px-2 py-0.5 text-[11px] font-medium text-brand-700">Tu área</span>}
+                  </div>
+                  <p className="mt-1 truncate text-xs text-zinc-500">
+                    {leaders.length ? `Líder: ${leaders.map((l) => l.fullName).join(", ")}` : "Sin líder asignado"}
+                  </p>
+                  <div className="mt-4 grid grid-cols-3 gap-2 text-center">
+                    <div className="rounded-lg bg-zinc-50 py-2">
+                      <p className="text-lg font-semibold tabular-nums">{s?.open ?? 0}</p>
+                      <p className="text-[11px] text-zinc-500">Pendientes</p>
+                    </div>
+                    <div className="rounded-lg bg-zinc-50 py-2">
+                      <p className={`text-lg font-semibold tabular-nums ${s?.overdue ? "text-red-600" : ""}`}>{s?.overdue ?? 0}</p>
+                      <p className="text-[11px] text-zinc-500">Vencidas</p>
+                    </div>
+                    <div className="rounded-lg bg-zinc-50 py-2">
+                      <p className="text-lg font-semibold tabular-nums">{ev}</p>
+                      <p className="text-[11px] text-zinc-500">Eventos</p>
+                    </div>
+                  </div>
+                  <div className="mt-4 flex items-center justify-between">
+                    <AvatarStack
+                      people={team.map((m) => ({ id: m.userId, fullName: m.fullName, avatarUrl: m.avatarUrl }))}
+                      max={5}
+                    />
+                    <span className="text-xs text-zinc-400">{team.length} integrantes</span>
+                  </div>
+                </div>
+              </Link>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}

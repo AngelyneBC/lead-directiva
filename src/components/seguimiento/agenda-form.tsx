@@ -1,18 +1,11 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { createDirectiveAgendaItem } from "@/lib/actions/seguimiento";
-import { cn } from "@/lib/utils";
+import { createDirectiveAgendaItem, type CreateAgendaInput } from "@/lib/actions/seguimiento";
+import { AGENDA_TIPO } from "@/lib/labels";
+import { Button, FormError } from "@/components/ui";
 
 type Area = { id: string; name: string };
-
-const TIPOS = [
-  { value: "reunion", label: "Reunión" },
-  { value: "decision", label: "Decisión" },
-  { value: "seguimiento", label: "Seguimiento" },
-  { value: "gestion", label: "Gestión" },
-  { value: "otro", label: "Otro" },
-] as const;
 
 const RESPONSABLES = [
   "Presidencia",
@@ -23,13 +16,7 @@ const RESPONSABLES = [
   "VP y Chief of Staff",
 ];
 
-export function AgendaForm({
-  areas,
-  currentWeek,
-}: {
-  areas: Area[];
-  currentWeek: number;
-}) {
+export function AgendaForm({ areas, currentWeek }: { areas: Area[]; currentWeek: number }) {
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
@@ -38,101 +25,64 @@ export function AgendaForm({
     e.preventDefault();
     setError(null);
     setSuccess(false);
-
     const form = e.currentTarget;
     const fd = new FormData(form);
+    const get = (k: string) => String(fd.get(k) ?? "").trim();
 
-    const activity = (fd.get("activity") as string).trim();
-    if (!activity) {
+    const input: CreateAgendaInput = {
+      weekNumber: Number(get("weekNumber")),
+      day: get("day") || undefined,
+      activity: get("activity"),
+      responsibleLabel: get("responsibleLabel") || undefined,
+      tipo: get("tipo") as CreateAgendaInput["tipo"],
+      relatedAreaId: get("relatedAreaId") || undefined,
+    };
+    if (!input.activity) {
       setError("La actividad es obligatoria.");
       return;
     }
 
     startTransition(async () => {
-      const result = await createDirectiveAgendaItem({
-        weekNumber: Number(fd.get("weekNumber")),
-        day: (fd.get("day") as string) || undefined,
-        activity,
-        responsibleLabel: (fd.get("responsibleLabel") as string) || undefined,
-        tipo: fd.get("tipo") as any,
-        relatedAreaId: (fd.get("relatedAreaId") as string) || undefined,
-      });
-
+      const result = await createDirectiveAgendaItem(input);
       if (result.error) {
         setError(result.error);
-      } else {
-        setSuccess(true);
-        form.reset();
-        (form.elements.namedItem("weekNumber") as HTMLInputElement).value =
-          String(currentWeek);
-        setTimeout(() => setSuccess(false), 2500);
+        return;
       }
+      setSuccess(true);
+      form.reset();
+      setTimeout(() => setSuccess(false), 2500);
     });
   }
 
   return (
-    <form
-      onSubmit={handleSubmit}
-      className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 shadow-sm"
-    >
+    <form onSubmit={handleSubmit} className="card space-y-4 p-5">
       <div className="flex items-center justify-between">
-        <h3 className="font-semibold text-slate-900">
-          Nueva actividad de directiva
-        </h3>
-        {success && (
-          <span className="text-sm text-emerald-600 font-medium">✓ Guardado</span>
-        )}
+        <h2 className="text-sm font-semibold text-zinc-900">Nueva actividad de la directiva</h2>
+        {success && <span className="text-sm font-medium text-emerald-600">✓ Guardado</span>}
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
         <div>
-          <label className="block text-xs font-medium text-slate-600 mb-1">
-            Semana
-          </label>
-          <input
-            type="number"
-            name="weekNumber"
-            min={1}
-            max={20}
-            defaultValue={currentWeek}
-            required
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-          />
+          <label className="label" htmlFor="ag-week">Semana</label>
+          <input id="ag-week" type="number" name="weekNumber" min={1} max={60} defaultValue={currentWeek} required className="field" />
         </div>
         <div>
-          <label className="block text-xs font-medium text-slate-600 mb-1">
-            Día (opcional)
-          </label>
-          <input
-            type="date"
-            name="day"
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-          />
+          <label className="label" htmlFor="ag-day">Día (opcional)</label>
+          <input id="ag-day" type="date" name="day" className="field" />
         </div>
         <div>
-          <label className="block text-xs font-medium text-slate-600 mb-1">
-            Tipo
-          </label>
-          <select
-            name="tipo"
-            defaultValue="seguimiento"
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-          >
-            {TIPOS.map((t) => (
-              <option key={t.value} value={t.value}>
-                {t.label}
+          <label className="label" htmlFor="ag-tipo">Tipo</label>
+          <select id="ag-tipo" name="tipo" defaultValue="seguimiento" className="field">
+            {(Object.keys(AGENDA_TIPO) as (keyof typeof AGENDA_TIPO)[]).map((t) => (
+              <option key={t} value={t}>
+                {AGENDA_TIPO[t]}
               </option>
             ))}
           </select>
         </div>
         <div>
-          <label className="block text-xs font-medium text-slate-600 mb-1">
-            Responsable
-          </label>
-          <select
-            name="responsibleLabel"
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-          >
+          <label className="label" htmlFor="ag-resp">Responsable</label>
+          <select id="ag-resp" name="responsibleLabel" defaultValue="" className="field">
             <option value="">—</option>
             {RESPONSABLES.map((r) => (
               <option key={r} value={r}>
@@ -144,26 +94,15 @@ export function AgendaForm({
       </div>
 
       <div>
-        <label className="block text-xs font-medium text-slate-600 mb-1">
+        <label className="label" htmlFor="ag-activity">
           Actividad <span className="text-red-500">*</span>
         </label>
-        <input
-          type="text"
-          name="activity"
-          required
-          placeholder="Qué hay que hacer…"
-          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-        />
+        <input id="ag-activity" type="text" name="activity" required maxLength={500} placeholder="Qué hay que hacer…" className="field" />
       </div>
 
       <div>
-        <label className="block text-xs font-medium text-slate-600 mb-1">
-          Área relacionada (opcional)
-        </label>
-        <select
-          name="relatedAreaId"
-          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-        >
+        <label className="label" htmlFor="ag-area">Área relacionada (opcional)</label>
+        <select id="ag-area" name="relatedAreaId" defaultValue="" className="field">
           <option value="">Todas / ninguna</option>
           {areas.map((a) => (
             <option key={a.id} value={a.id}>
@@ -173,25 +112,11 @@ export function AgendaForm({
         </select>
       </div>
 
-      {error && (
-        <p className="text-sm text-red-600 bg-red-50 rounded-lg px-3 py-2">
-          {error}
-        </p>
-      )}
-
+      <FormError message={error} />
       <div className="flex justify-end">
-        <button
-          type="submit"
-          disabled={isPending}
-          className={cn(
-            "px-4 py-2 rounded-lg text-sm font-medium text-white transition",
-            isPending
-              ? "bg-blue-400 cursor-not-allowed"
-              : "bg-blue-600 hover:bg-blue-700"
-          )}
-        >
+        <Button type="submit" disabled={isPending}>
           {isPending ? "Guardando…" : "Agregar a la agenda"}
-        </button>
+        </Button>
       </div>
     </form>
   );

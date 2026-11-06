@@ -1,0 +1,132 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { ArrowLeft, CalendarDays, CheckSquare, Plus } from "lucide-react";
+import { requireUser } from "@/lib/auth/session";
+import { ROLE_LABELS } from "@/lib/auth/permissions";
+import { getActiveAreas, getCalendarsForUser } from "@/lib/queries/common";
+import { getAreaMembers } from "@/lib/queries/areas";
+import { getUpcomingEvents } from "@/lib/queries/events";
+import { getTasks } from "@/lib/queries/tasks";
+import { getActivity } from "@/lib/queries/collab";
+import { formatDateTime, formatRelative } from "@/lib/dates";
+import { Avatar, ButtonLink, Card, CardHeader, EmptyState } from "@/components/ui";
+import { TaskList } from "@/components/tasks/task-ui";
+
+export default async function AreaPage({ params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+  const user = await requireUser();
+  const areas = await getActiveAreas();
+  const area = areas.find((a) => a.slug === slug);
+  if (!area) notFound();
+
+  const [members, upcoming, tasks, cals, activity] = await Promise.all([
+    getAreaMembers(area.id),
+    getUpcomingEvents(user, 30, 50),
+    getTasks(user, { areaId: area.id }),
+    getCalendarsForUser(user),
+    getActivity(user, { areaId: area.id, limit: 8 }),
+  ]);
+  const events = upcoming.filter((e) => e.areas.some((a) => a.id === area.id)).slice(0, 8);
+  const areaCal = cals.find((c) => c.type === "area" && c.areaId === area.id);
+
+  return (
+    <div className="space-y-6">
+      <Link href="/areas" className="inline-flex items-center gap-1.5 text-sm text-zinc-500 hover:text-zinc-800">
+        <ArrowLeft className="size-4" /> Áreas
+      </Link>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-3">
+          <span className="size-10 rounded-xl" style={{ backgroundColor: area.color }} />
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight">{area.name}</h1>
+            <p className="text-sm text-zinc-500">{members.length} integrantes</p>
+          </div>
+        </div>
+        <div className="flex gap-2">
+          {areaCal && (
+            <ButtonLink href={`/calendario?cal=${areaCal.id}`} variant="secondary">
+              <CalendarDays className="size-4" /> Calendario
+            </ButtonLink>
+          )}
+          <ButtonLink href={`/tareas?scope=area&area=${area.id}&view=board`} variant="secondary">
+            <CheckSquare className="size-4" /> Tablero
+          </ButtonLink>
+        </div>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-3">
+        <div className="space-y-6 lg:col-span-2">
+          <Card>
+            <CardHeader
+              title="Pendientes del área"
+              action={
+                user.areaIds.includes(area.id) || user.isDirectiva ? (
+                  <Link href={`/tareas/nueva?area=${area.id}`} className="inline-flex items-center gap-1 text-xs font-medium text-brand-700 hover:underline">
+                    <Plus className="size-3.5" /> Nueva
+                  </Link>
+                ) : null
+              }
+            />
+            {tasks.length === 0 ? <EmptyState title="Sin tareas pendientes" /> : <TaskList tasks={tasks} showArea={false} />}
+          </Card>
+          <Card>
+            <CardHeader title="Actividad reciente" />
+            {activity.length === 0 ? (
+              <p className="px-5 py-6 text-sm text-zinc-500">Sin actividad.</p>
+            ) : (
+              <ul className="divide-y divide-zinc-100">
+                {activity.map((a) => (
+                  <li key={a.id} className="flex items-center gap-3 px-5 py-2.5 text-sm text-zinc-600">
+                    <Avatar name={a.fullName ?? "S"} src={a.avatarUrl} size={24} />
+                    <p className="min-w-0 flex-1">
+                      <span className="font-medium text-zinc-900">{a.fullName ?? "Sistema"}</span> {a.summary}
+                    </p>
+                    <span className="text-xs text-zinc-400">{formatRelative(a.createdAt)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        </div>
+        <div className="space-y-6">
+          <Card>
+            <CardHeader title="Próximos eventos" />
+            {events.length === 0 ? (
+              <p className="px-5 py-6 text-sm text-zinc-500">No hay eventos próximos.</p>
+            ) : (
+              <ul className="divide-y divide-zinc-100">
+                {events.map((e) => (
+                  <li key={e.id}>
+                    <Link href={`/calendario/eventos/${e.id}`} className="flex gap-3 px-5 py-2.5 hover:bg-zinc-50/70">
+                      <span className="mt-1 h-8 w-1 rounded-full" style={{ backgroundColor: e.color }} />
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-medium text-zinc-900">{e.title}</span>
+                        <span className="block text-xs text-zinc-500">{formatDateTime(e.startAt)}</span>
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+          <Card>
+            <CardHeader title="Equipo" />
+            <ul className="divide-y divide-zinc-100">
+              {members.map((m) => (
+                <li key={`${m.userId}-${m.role}`} className="flex items-center gap-3 px-5 py-2.5">
+                  <Avatar name={m.fullName} src={m.avatarUrl} size={30} />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium text-zinc-800">{m.fullName}</p>
+                    <p className="truncate text-xs text-zinc-500">{m.title || m.email}</p>
+                  </div>
+                  <span className="text-xs text-zinc-500">{ROLE_LABELS[m.role]}</span>
+                </li>
+              ))}
+              {members.length === 0 && <li className="px-5 py-4 text-sm text-zinc-500">Sin integrantes asignados.</li>}
+            </ul>
+          </Card>
+        </div>
+      </div>
+    </div>
+  );
+}

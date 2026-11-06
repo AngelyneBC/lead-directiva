@@ -1,0 +1,143 @@
+-- ============================================================================
+-- LEAD at ULima · Puesta al día de la base de datos (Neon)
+-- Pegar completo en el SQL Editor de Neon y ejecutar.
+--
+-- Solo AGREGA lo que falta respecto al esquema del código (src/db/schema):
+-- no borra ni renombra nada. Se puede ejecutar varias veces sin duplicar.
+-- ============================================================================
+
+BEGIN;
+
+-- 1. Tipos (enums) que faltan ------------------------------------------------
+DO $$ BEGIN
+  CREATE TYPE access_level AS ENUM ('ver', 'editar', 'administrar');
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+DO $$ BEGIN
+  CREATE TYPE attendance_status AS ENUM ('presente', 'tarde', 'ausente', 'justificado');
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+-- 2. Columnas que faltan en tablas existentes -------------------------------
+ALTER TABLE tasks              ADD COLUMN IF NOT EXISTS is_private    boolean NOT NULL DEFAULT false;
+ALTER TABLE events             ADD COLUMN IF NOT EXISTS updated_by    uuid REFERENCES users(id);
+ALTER TABLE event_participants ADD COLUMN IF NOT EXISTS attendance    attendance_status;
+ALTER TABLE event_participants ADD COLUMN IF NOT EXISTS attendance_at timestamptz;
+
+-- 3. Tablas que faltan -------------------------------------------------------
+
+-- Acceso a calendarios (por persona o por rol)
+CREATE TABLE IF NOT EXISTS calendar_access (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  calendar_id uuid NOT NULL REFERENCES calendars(id) ON DELETE CASCADE,
+  user_id     uuid REFERENCES users(id) ON DELETE CASCADE,
+  role        user_role,
+  level       access_level NOT NULL DEFAULT 'ver',
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS calendar_access_calendar_idx ON calendar_access (calendar_id);
+
+-- Adjuntos (tareas, eventos, comunicados, solicitudes)
+CREATE TABLE IF NOT EXISTS attachments (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  entity_type text NOT NULL,
+  entity_id   uuid NOT NULL,
+  file_name   text NOT NULL,
+  mime_type   text NOT NULL,
+  size        integer NOT NULL,
+  uploaded_by uuid REFERENCES users(id),
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS attachments_entity_idx ON attachments (entity_type, entity_id);
+
+-- Contenido de los adjuntos (base64)
+CREATE TABLE IF NOT EXISTS file_blobs (
+  attachment_id uuid PRIMARY KEY REFERENCES attachments(id) ON DELETE CASCADE,
+  data          text NOT NULL
+);
+
+-- Comunicados (area_id NULL = para toda la organización)
+CREATE TABLE IF NOT EXISTS announcements (
+  id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  title      text NOT NULL,
+  body       text NOT NULL,
+  area_id    uuid REFERENCES areas(id) ON DELETE CASCADE,
+  pinned     boolean NOT NULL DEFAULT false,
+  created_by uuid REFERENCES users(id),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Historial de actividades
+CREATE TABLE IF NOT EXISTS activity_log (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id     uuid REFERENCES users(id) ON DELETE SET NULL,
+  action      text NOT NULL,
+  entity_type text NOT NULL,
+  entity_id   uuid,
+  summary     text NOT NULL,
+  area_id     uuid REFERENCES areas(id) ON DELETE SET NULL,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS activity_created_idx ON activity_log (created_at);
+CREATE INDEX IF NOT EXISTS activity_entity_idx  ON activity_log (entity_type, entity_id);
+
+-- 4. Restricciones e índices que faltan -------------------------------------
+DO $$ BEGIN
+  ALTER TABLE users ADD CONSTRAINT users_email_unique UNIQUE (email);
+EXCEPTION WHEN duplicate_object OR duplicate_table THEN NULL; END $$;
+
+DO $$ BEGIN
+  ALTER TABLE areas ADD CONSTRAINT areas_name_unique UNIQUE (name);
+EXCEPTION WHEN duplicate_object OR duplicate_table THEN NULL; END $$;
+
+DO $$ BEGIN
+  ALTER TABLE areas ADD CONSTRAINT areas_slug_unique UNIQUE (slug);
+EXCEPTION WHEN duplicate_object OR duplicate_table THEN NULL; END $$;
+
+-- Necesario para guardar el estado semanal de las áreas desde la Bitácora
+CREATE UNIQUE INDEX IF NOT EXISTS area_weekly_unique ON area_weekly_status (cycle_id, area_id, week_number);
+CREATE UNIQUE INDEX IF NOT EXISTS user_roles_unique  ON user_roles (user_id, role, area_id);
+
+CREATE INDEX IF NOT EXISTS events_start_idx  ON events (start_at);
+CREATE INDEX IF NOT EXISTS tasks_parent_idx  ON tasks (parent_task_id);
+CREATE INDEX IF NOT EXISTS tasks_area_idx    ON tasks (area_id);
+
+-- 5. Calendarios base (hoy la tabla calendars está vacía) --------------------
+-- Calendario general
+INSERT INTO calendars (name, type, color)
+SELECT 'General LEAD', 'general', '#4F46E5'
+WHERE NOT EXISTS (SELECT 1 FROM calendars WHERE type = 'general');
+
+-- Un calendario por área (toma el color del área)
+INSERT INTO calendars (name, type, area_id)
+SELECT a.name, 'area', a.id
+FROM areas a
+WHERE NOT EXISTS (SELECT 1 FROM calendars c WHERE c.type = 'area' AND c.area_id = a.id);
+
+-- Calendarios privados, con acceso de edición para los roles indicados
+WITH privados(name, color, roles) AS (
+  VALUES
+    ('Presidencia',        '#18181B', ARRAY['presidencia']::user_role[]),
+    ('Vicepresidencia',    '#3F3F46', ARRAY['vicepresidencia']::user_role[]),
+    ('Reuniones internas', '#71717A', ARRAY['presidencia', 'vicepresidencia']::user_role[])
+),
+nuevos AS (
+  INSERT INTO calendars (name, type, color)
+  SELECT p.name, 'private', p.color
+  FROM privados p
+  WHERE NOT EXISTS (SELECT 1 FROM calendars c WHERE c.type = 'private' AND c.name = p.name)
+  RETURNING id, name
+)
+INSERT INTO calendar_access (calendar_id, role, level)
+SELECT n.id, unnest(p.roles), 'editar'
+FROM nuevos n
+JOIN privados p ON p.name = n.name;
+
+COMMIT;
+
+-- 6. Comprobación (debe devolver 5 filas, una por tabla nueva) --------------
+SELECT table_name
+FROM information_schema.tables
+WHERE table_schema = 'public'
+  AND table_name IN ('calendar_access', 'attachments', 'file_blobs', 'announcements', 'activity_log')
+ORDER BY table_name;

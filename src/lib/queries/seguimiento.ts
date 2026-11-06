@@ -5,11 +5,8 @@ import {
   directiveAgenda,
   areaWeeklyStatus,
   cycles,
-  areaLeaders,
-  users,
 } from "@/db/schema";
-import { eq, desc, and, asc, sql, isNull, or } from "drizzle-orm";
-import { getWeekNumber } from "@/lib/utils";
+import { eq, desc, and, asc, sql, or } from "drizzle-orm";
 
 /** Obtiene el ciclo actual */
 export async function getCurrentCycle() {
@@ -27,11 +24,11 @@ export async function getAreas() {
     .select()
     .from(areas)
     .where(eq(areas.isActive, true))
-    .orderBy(asc(areas.sortOrder));
+    .orderBy(asc(areas.sortOrder), asc(areas.name));
 }
 
-/** Estado actual de cada área (último registro que cambió el status) */
-export async function getCurrentAreaStatuses() {
+/** Estado actual de cada área en el ciclo (último registro con estado) */
+export async function getCurrentAreaStatuses(cycleId: string) {
   // Usamos una subquery para obtener el último status por área
   const result = await db.execute(sql`
     SELECT DISTINCT ON (b.area_id)
@@ -46,6 +43,7 @@ export async function getCurrentAreaStatuses() {
     FROM bitacora_entries b
     JOIN areas a ON a.id = b.area_id
     WHERE b.area_status IS NOT NULL
+      AND b.cycle_id = ${cycleId}
       AND a.is_active = true
     ORDER BY b.area_id, b.date DESC, b.created_at DESC
   `);
@@ -83,7 +81,7 @@ export async function getOpenIssues() {
           eq(bitacoraEntries.tipo, "dificultad"),
           eq(bitacoraEntries.tipo, "pedido_de_apoyo")
         ),
-        eq(bitacoraEntries.isResolved, false)
+        sql`coalesce(${bitacoraEntries.isResolved}, false) = false`
       )
     )
     .orderBy(asc(bitacoraEntries.date));
@@ -168,7 +166,7 @@ export async function getDirectiveAgendaByWeek(
         eq(directiveAgenda.weekNumber, weekNumber)
       )
     )
-    .orderBy(asc(directiveAgenda.day));
+    .orderBy(sql`${directiveAgenda.day} asc nulls last`, asc(directiveAgenda.createdAt));
 }
 
 /** Pendientes de semanas anteriores (no hechos ni cancelados) */
@@ -219,12 +217,13 @@ export async function getAreaEvolution(cycleId: string) {
 
 /** Resumen semanal completo (para el dashboard de seguimiento) */
 export async function getWeeklySummary(cycleId: string, weekNumber: number) {
-  const [statuses, entries, agenda, openIssues, pending] = await Promise.all([
-    getCurrentAreaStatuses(),
+  const [statuses, entries, agenda, openIssues, pending, activeAreas] = await Promise.all([
+    getCurrentAreaStatuses(cycleId),
     getBitacoraByWeek(cycleId, weekNumber),
     getDirectiveAgendaByWeek(cycleId, weekNumber),
     getOpenIssues(),
     getPendingDirectiveItems(cycleId, weekNumber),
+    getAreas(),
   ]);
 
   const areasWithNews = new Set(entries.map((e) => e.areaId)).size;
@@ -244,7 +243,7 @@ export async function getWeeklySummary(cycleId: string, weekNumber: number) {
     pending,
     stats: {
       areasWithNews,
-      totalAreas: statuses.length || 6,
+      totalAreas: activeAreas.length,
       completadoOVaBien,
       conDificultades,
       enRiesgo,

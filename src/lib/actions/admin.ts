@@ -1,0 +1,267 @@
+"use server";
+
+import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import { and, eq, isNull, ne, sql } from "drizzle-orm";
+import { z } from "zod";
+import { db } from "@/db";
+import { areas, calendarAccess, calendars, permissions, userRoles, users } from "@/db/schema";
+import { actionUser } from "@/lib/auth/session";
+import { AREA_ROLES, ASSIGNABLE_ROLES, CAPABILITIES, can, ROLE_LABELS } from "@/lib/auth/permissions";
+import { logActivity } from "@/lib/services/activity";
+import type { UserRole } from "@/types";
+import { assert, errorMessage, list, str, strOrNull, uuid, type ActionState } from "./_shared";
+
+async function adminUser() {
+  const user = await actionUser();
+  assert(can(user, "manage_users"), "Solo administradores.");
+  return user;
+}
+
+/* ───────────── Usuarios ───────────── */
+
+const userSchema = z.object({
+  email: z.string().email("Correo inválido.").transform((v) => v.toLowerCase()),
+  fullName: z.string().min(2, "Escribe el nombre completo.").max(120),
+});
+
+export async function saveUser(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  let id = str(fd, "id") || null;
+  try {
+    const admin = await adminUser();
+    const data = userSchema.parse({ email: str(fd, "email"), fullName: str(fd, "fullName") });
+    const title = strOrNull(fd, "title");
+
+    // Roles: filas paralelas role[] / roleArea[]
+    const roleNames = fd.getAll("role").map(String);
+    const roleAreas = fd.getAll("roleArea").map(String);
+    const roles: { role: UserRole; areaId: string | null }[] = [];
+    roleNames.forEach((r, i) => {
+      if (!r) return;
+      if (!ASSIGNABLE_ROLES.includes(r as UserRole)) throw new z.ZodError([{ code: "custom", message: "Rol inválido.", path: [] }]);
+      const areaId = roleAreas[i] || null;
+      if (AREA_ROLES.includes(r as UserRole) && !areaId)
+        throw new z.ZodError([{ code: "custom", message: `El rol ${ROLE_LABELS[r as UserRole]} necesita un área.`, path: [] }]);
+      if (areaId) uuid.parse(areaId);
+      const key = `${r}:${areaId ?? ""}`;
+      if (!roles.some((x) => `${x.role}:${x.areaId ?? ""}` === key))
+        roles.push({ role: r as UserRole, areaId: AREA_ROLES.includes(r as UserRole) ? areaId : null });
+    });
+    if (roles.length === 0) return { error: "Asigna al menos un rol." };
+
+    const dup = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(sql`lower(${users.email})`, data.email), id ? ne(users.id, id) : undefined))
+      .limit(1);
+    if (dup.length) return { error: "Ya existe una persona con ese correo." };
+
+    if (id === admin.id && !roles.some((r) => r.role === "admin") && admin.isAdmin)
+      return { error: "No puedes quitarte tu propio rol de administrador." };
+
+    if (id) {
+      await db
+        .update(users)
+        .set({ email: data.email, fullName: data.fullName, title, updatedAt: new Date() })
+        .where(eq(users.id, id));
+    } else {
+      const [u] = await db.insert(users).values({ email: data.email, fullName: data.fullName, title }).returning({ id: users.id });
+      id = u.id;
+    }
+    const userId = id!;
+
+    await db.delete(userRoles).where(eq(userRoles.userId, userId));
+    await db.insert(userRoles).values(roles.map((r) => ({ userId, role: r.role, areaId: r.areaId })));
+
+    // Permisos personalizados: default | grant | revoke
+    await db
+      .delete(permissions)
+      .where(and(eq(permissions.userId, userId), eq(permissions.resourceType, "global"), isNull(permissions.resourceId)));
+    const overrides = CAPABILITIES.map((c) => ({ action: c.key, v: str(fd, `cap_${c.key}`) })).filter(
+      (o) => o.v === "grant" || o.v === "revoke"
+    );
+    if (overrides.length)
+      await db.insert(permissions).values(
+        overrides.map((o) => ({ userId, resourceType: "global", action: o.action, granted: o.v === "grant" }))
+      );
+
+    await logActivity({
+      userId: admin.id,
+      action: str(fd, "id") ? "updated" : "created",
+      entityType: "user",
+      entityId: userId,
+      summary: `${str(fd, "id") ? "actualizó el acceso de" : "dio acceso a"} ${data.fullName} (${data.email})`,
+    });
+  } catch (e) {
+    return { error: errorMessage(e, "No se pudo guardar.") };
+  }
+  revalidatePath("/admin/usuarios");
+  redirect("/admin/usuarios");
+}
+
+export async function setUserActive(id: string, active: boolean): Promise<ActionState> {
+  try {
+    const admin = await adminUser();
+    assert(uuid.parse(id) !== admin.id, "No puedes desactivar tu propia cuenta.");
+    const [u] = await db.update(users).set({ isActive: active, updatedAt: new Date() }).where(eq(users.id, id)).returning();
+    await logActivity({
+      userId: admin.id,
+      action: "updated",
+      entityType: "user",
+      entityId: id,
+      summary: `${active ? "reactivó" : "desactivó"} la cuenta de ${u?.fullName}`,
+    });
+    revalidatePath("/admin/usuarios");
+    revalidatePath(`/admin/usuarios/${id}`);
+    return { ok: true };
+  } catch (e) {
+    return { error: errorMessage(e, "No se pudo actualizar.") };
+  }
+}
+
+/* ───────────── Áreas ───────────── */
+
+function slugify(s: string) {
+  return s
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+}
+
+/** "marketing", "marketing-2"… (el slug es único y se usa en la URL del área) */
+async function uniqueSlug(base: string) {
+  const taken = new Set(
+    (await db.select({ slug: areas.slug }).from(areas).where(sql`${areas.slug} like ${base + "%"}`)).map((r) => r.slug)
+  );
+  let slug = base;
+  for (let i = 2; taken.has(slug); i++) slug = `${base}-${i}`;
+  return slug;
+}
+
+const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/, "Color inválido.");
+
+export async function saveArea(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  try {
+    const admin = await adminUser();
+    const id = str(fd, "id") || null;
+    const name = z.string().min(2, "Escribe el nombre.").max(80).parse(str(fd, "name"));
+    const color = hex.parse(str(fd, "color") || "#6366F1");
+    const values = {
+      name,
+      color,
+      description: strOrNull(fd, "description"),
+      sortOrder: Number(str(fd, "sortOrder")) || 0,
+      isActive: fd.get("hasActive") ? fd.get("isActive") === "on" : true,
+      updatedAt: new Date(),
+    };
+    const dup = await db
+      .select({ id: areas.id })
+      .from(areas)
+      .where(and(eq(areas.name, name), id ? ne(areas.id, id) : undefined))
+      .limit(1);
+    if (dup.length) return { error: "Ya existe un área con ese nombre." };
+
+    let areaId = id;
+    if (id) {
+      await db.update(areas).set(values).where(eq(areas.id, id));
+      await db.update(calendars).set({ name }).where(and(eq(calendars.areaId, id), eq(calendars.type, "area")));
+    } else {
+      const [a] = await db.insert(areas).values({ ...values, slug: await uniqueSlug(slugify(name) || "area") }).returning({ id: areas.id });
+      areaId = a.id;
+    }
+    // Cada área tiene su calendario
+    const existing = await db
+      .select({ id: calendars.id })
+      .from(calendars)
+      .where(and(eq(calendars.areaId, areaId!), eq(calendars.type, "area")))
+      .limit(1);
+    if (!existing.length) await db.insert(calendars).values({ name, type: "area", areaId: areaId! });
+
+    await logActivity({ userId: admin.id, action: id ? "updated" : "created", entityType: "area", entityId: areaId, summary: `${id ? "editó" : "creó"} el área ${name}` });
+    revalidatePath("/admin/areas");
+    revalidatePath("/areas");
+    return { ok: true };
+  } catch (e) {
+    return { error: errorMessage(e, "No se pudo guardar el área.") };
+  }
+}
+
+/* ───────────── Calendarios ───────────── */
+
+export async function createPrivateCalendar(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  try {
+    const admin = await adminUser();
+    const name = z.string().min(2, "Escribe el nombre.").max(80).parse(str(fd, "name"));
+    const color = hex.parse(str(fd, "color") || "#18181B");
+    const [c] = await db.insert(calendars).values({ name, color, type: "private" }).returning({ id: calendars.id });
+    const roles = list(fd, "roles").filter((r) => ASSIGNABLE_ROLES.includes(r as UserRole)) as UserRole[];
+    if (roles.length)
+      await db.insert(calendarAccess).values(roles.map((role) => ({ calendarId: c.id, role, level: "editar" as const })));
+    await logActivity({ userId: admin.id, action: "created", entityType: "calendar", entityId: c.id, summary: `creó el calendario privado ${name}` });
+    revalidatePath("/admin/calendarios");
+    revalidatePath("/calendario");
+    return { ok: true };
+  } catch (e) {
+    return { error: errorMessage(e, "No se pudo crear el calendario.") };
+  }
+}
+
+export async function updateCalendar(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  try {
+    await adminUser();
+    const id = uuid.parse(str(fd, "id"));
+    const name = z.string().min(2).max(80).parse(str(fd, "name"));
+    const colorRaw = str(fd, "color");
+    await db
+      .update(calendars)
+      .set({ name, color: colorRaw ? hex.parse(colorRaw) : null, isActive: fd.get("isActive") === "on" })
+      .where(eq(calendars.id, id));
+    revalidatePath("/admin/calendarios");
+    revalidatePath("/calendario");
+    return { ok: true };
+  } catch (e) {
+    return { error: errorMessage(e, "No se pudo guardar.") };
+  }
+}
+
+export async function addCalendarAccess(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  try {
+    const admin = await adminUser();
+    const calendarId = uuid.parse(str(fd, "calendarId"));
+    const subject = str(fd, "subject");
+    const level = z.enum(["ver", "editar", "administrar"]).parse(str(fd, "level"));
+    let userId: string | null = null;
+    let role: UserRole | null = null;
+    if (subject.startsWith("user:")) userId = uuid.parse(subject.slice(5));
+    else if (subject.startsWith("role:") && ASSIGNABLE_ROLES.includes(subject.slice(5) as UserRole)) role = subject.slice(5) as UserRole;
+    else return { error: "Elige una persona o un rol." };
+
+    await db
+      .delete(calendarAccess)
+      .where(
+        and(
+          eq(calendarAccess.calendarId, calendarId),
+          userId ? eq(calendarAccess.userId, userId) : eq(calendarAccess.role, role!)
+        )
+      );
+    await db.insert(calendarAccess).values({ calendarId, userId, role, level });
+    await logActivity({ userId: admin.id, action: "updated", entityType: "calendar", entityId: calendarId, summary: "cambió los accesos de un calendario" });
+    revalidatePath("/admin/calendarios");
+    return { ok: true };
+  } catch (e) {
+    return { error: errorMessage(e, "No se pudo dar acceso.") };
+  }
+}
+
+export async function removeCalendarAccess(id: string): Promise<ActionState> {
+  try {
+    await adminUser();
+    await db.delete(calendarAccess).where(eq(calendarAccess.id, uuid.parse(id)));
+    revalidatePath("/admin/calendarios");
+    return { ok: true };
+  } catch (e) {
+    return { error: errorMessage(e, "No se pudo quitar el acceso.") };
+  }
+}

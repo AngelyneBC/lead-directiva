@@ -1,0 +1,72 @@
+import { notFound } from "next/navigation";
+import { and, eq, isNull } from "drizzle-orm";
+import { db } from "@/db";
+import { permissions, userRoles, users } from "@/db/schema";
+import { requireCapability } from "@/lib/auth/session";
+import { getActiveAreas } from "@/lib/queries/common";
+import { setUserActive } from "@/lib/actions/admin";
+import { formatDateTime } from "@/lib/dates";
+import { UserForm } from "@/components/admin/admin-forms";
+import { ActionButton } from "@/components/forms";
+import { Card, PageHeader } from "@/components/ui";
+
+export const metadata = { title: "Editar acceso" };
+
+export default async function EditUserPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
+  const me = await requireCapability("manage_users");
+  const [u] = await db.select().from(users).where(eq(users.id, id)).limit(1);
+  if (!u) notFound();
+  const [roles, perms, areas] = await Promise.all([
+    db.select().from(userRoles).where(eq(userRoles.userId, id)),
+    db
+      .select()
+      .from(permissions)
+      .where(and(eq(permissions.userId, id), eq(permissions.resourceType, "global"), isNull(permissions.resourceId))),
+    getActiveAreas(),
+  ]);
+
+  return (
+    <div className="mx-auto max-w-3xl space-y-6">
+      <PageHeader
+        title={u.fullName}
+        description={u.lastLoginAt ? `Último ingreso: ${formatDateTime(u.lastLoginAt)}` : "Aún no ha iniciado sesión"}
+      />
+      <UserForm
+        areas={areas}
+        values={{
+          id,
+          email: u.email,
+          fullName: u.fullName,
+          title: u.title ?? "",
+          roles: roles.map((r) => ({ role: r.role, areaId: r.areaId })),
+          overrides: Object.fromEntries(perms.map((p) => [p.action, p.granted ? "grant" : "revoke"])),
+        }}
+      />
+      {id !== me.id && (
+        <Card className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-sm font-medium text-zinc-900">{u.isActive ? "Desactivar acceso" : "Cuenta desactivada"}</p>
+            <p className="text-xs text-zinc-500">
+              {u.isActive
+                ? "La persona no podrá entrar. Su historial, tareas y comentarios se conservan."
+                : "Reactívala para que pueda volver a entrar."}
+            </p>
+          </div>
+          <ActionButton
+            action={setUserActive.bind(null, id, !u.isActive)}
+            confirm={u.isActive ? `¿Desactivar el acceso de ${u.fullName}?` : undefined}
+            className={
+              u.isActive
+                ? "rounded-lg border border-red-200 bg-white px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50"
+                : "rounded-lg bg-zinc-900 px-3 py-2 text-sm font-medium text-white hover:bg-zinc-800"
+            }
+          >
+            {u.isActive ? "Desactivar" : "Reactivar"}
+          </ActionButton>
+        </Card>
+      )}
+    </div>
+  );
+}

@@ -17,3 +17,6 @@ export * from "./tasks";
 
 // Permisos
 export * from "./permissions";
+
+// Comunicados, solicitudes, notificaciones, historial
+export * from "./collab";

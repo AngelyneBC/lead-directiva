@@ -1,16 +1,11 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
-  turbopack: {
-    rules: {
-      "*.css": {
-        loaders: ["@tailwindcss/turbopack"],
-        as: "*.css",
-      },
-    },
+  // Evita que Next tome otra carpeta como raíz (hay un package-lock.json en el perfil del usuario)
+  outputFileTracingRoot: process.cwd(),
+  experimental: {
+    // Permite subir adjuntos de hasta ~4 MB desde server actions
+    serverActions: { bodySizeLimit: "5mb" },
   },
 };
 

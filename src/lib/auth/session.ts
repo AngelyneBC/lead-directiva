@@ -1,0 +1,61 @@
+import { cache } from "react";
+import { redirect, notFound } from "next/navigation";
+import { and, eq, isNull } from "drizzle-orm";
+import { auth } from "@/auth";
+import { db } from "@/db";
+import { permissions, userRoles, users } from "@/db/schema";
+import { buildSessionUser, can, type Capability, type SessionUser } from "./permissions";
+
+/** Usuario actual (cacheado por request). null si no hay sesión válida o está desactivado. */
+export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
+  const session = await auth();
+  const id = (session?.user as { id?: string } | undefined)?.id;
+  if (!id) return null;
+
+  const [u] = await db
+    .select({
+      id: users.id,
+      email: users.email,
+      fullName: users.fullName,
+      title: users.title,
+      avatarUrl: users.avatarUrl,
+      isActive: users.isActive,
+    })
+    .from(users)
+    .where(eq(users.id, id))
+    .limit(1);
+  if (!u || !u.isActive) return null;
+
+  const [roles, overrides] = await Promise.all([
+    db.select({ role: userRoles.role, areaId: userRoles.areaId }).from(userRoles).where(eq(userRoles.userId, id)),
+    db
+      .select({ action: permissions.action, granted: permissions.granted })
+      .from(permissions)
+      .where(and(eq(permissions.userId, id), eq(permissions.resourceType, "global"), isNull(permissions.resourceId))),
+  ]);
+
+  return buildSessionUser(u, roles, overrides);
+});
+
+/** Para páginas: redirige a /login si no hay sesión */
+export async function requireUser(): Promise<SessionUser> {
+  const user = await getCurrentUser();
+  if (!user) redirect("/login");
+  return user;
+}
+
+/** Para páginas: 404 si no tiene el permiso */
+export async function requireCapability(cap: Capability): Promise<SessionUser> {
+  const user = await requireUser();
+  if (!can(user, cap)) notFound();
+  return user;
+}
+
+export class AuthError extends Error {}
+
+/** Para server actions: lanza error si no hay sesión */
+export async function actionUser(): Promise<SessionUser> {
+  const user = await getCurrentUser();
+  if (!user) throw new AuthError("Tu sesión expiró. Vuelve a iniciar sesión.");
+  return user;
+}

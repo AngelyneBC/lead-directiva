@@ -1,0 +1,105 @@
+import { pgTable, uuid, text, boolean, timestamp, date, index } from "drizzle-orm/pg-core";
+import { relations } from "drizzle-orm";
+import { requestStatusEnum, requestTypeEnum, userRoleEnum } from "./enums";
+import { areas } from "./areas";
+import { users } from "./users";
+
+/** Comunicados. areaId = null → para toda la organización */
+export const announcements = pgTable("announcements", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  title: text("title").notNull(),
+  body: text("body").notNull(),
+  areaId: uuid("area_id").references(() => areas.id, { onDelete: "cascade" }),
+  pinned: boolean("pinned").notNull().default(false),
+  createdBy: uuid("created_by").references(() => users.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * Solicitudes entre áreas (apoyo, difusión, colaboración) y
+ * propuestas enviadas a Presidencia / Vicepresidencia para aprobación.
+ * Destino: toAreaId (otra área) o toRole (presidencia / vicepresidencia).
+ */
+export const requests = pgTable(
+  "requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    title: text("title").notNull(),
+    description: text("description"),
+    type: requestTypeEnum("type").notNull(),
+    status: requestStatusEnum("status").notNull().default("pendiente"),
+    fromAreaId: uuid("from_area_id").references(() => areas.id, { onDelete: "set null" }),
+    toAreaId: uuid("to_area_id").references(() => areas.id, { onDelete: "set null" }),
+    toRole: userRoleEnum("to_role"),
+    dueDate: date("due_date"),
+    createdBy: uuid("created_by").references(() => users.id),
+    decidedBy: uuid("decided_by").references(() => users.id),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    decisionNote: text("decision_note"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("requests_to_area_idx").on(t.toAreaId), index("requests_from_area_idx").on(t.fromAreaId)]
+);
+
+/** Seguimiento de la solicitud: comentarios y cambios de estado */
+export const requestComments = pgTable("request_comments", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  requestId: uuid("request_id")
+    .notNull()
+    .references(() => requests.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").references(() => users.id),
+  content: text("content"),
+  statusChange: requestStatusEnum("status_change"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    type: text("type").notNull(), // task_assigned | announcement | event_updated | request | reminder | task_overdue ...
+    title: text("title").notNull(),
+    body: text("body"),
+    link: text("link"),
+    /** Evita duplicados en alertas automáticas (recordatorios, vencidas) */
+    dedupeKey: text("dedupe_key").unique(),
+    readAt: timestamp("read_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("notifications_user_idx").on(t.userId, t.createdAt)]
+);
+
+/** Historial de actividades y modificaciones */
+export const activityLog = pgTable(
+  "activity_log",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    action: text("action").notNull(), // created | updated | deleted | status | commented | ...
+    entityType: text("entity_type").notNull(), // task | event | announcement | request | user | area | calendar
+    entityId: uuid("entity_id"),
+    summary: text("summary").notNull(),
+    areaId: uuid("area_id").references(() => areas.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("activity_created_idx").on(t.createdAt), index("activity_entity_idx").on(t.entityType, t.entityId)]
+);
+
+export const announcementsRelations = relations(announcements, ({ one }) => ({
+  area: one(areas, { fields: [announcements.areaId], references: [areas.id] }),
+  author: one(users, { fields: [announcements.createdBy], references: [users.id] }),
+}));
+
+export const requestsRelations = relations(requests, ({ many }) => ({
+  comments: many(requestComments),
+}));
+
+export const requestCommentsRelations = relations(requestComments, ({ one }) => ({
+  request: one(requests, { fields: [requestComments.requestId], references: [requests.id] }),
+  user: one(users, { fields: [requestComments.userId], references: [users.id] }),
+}));

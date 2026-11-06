@@ -1,182 +1,208 @@
 "use server";
 
-import { db } from "@/db";
-import {
-  bitacoraEntries,
-  directiveAgenda,
-  areaWeeklyStatus,
-  cycles,
-} from "@/db/schema";
-import { eq, and } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import { getWeekNumber } from "@/lib/utils";
+import { eq } from "drizzle-orm";
+import { z } from "zod";
+import { db } from "@/db";
+import { areaWeeklyStatus, bitacoraEntries, directiveAgenda } from "@/db/schema";
+import { actionUser } from "@/lib/auth/session";
+import { can, type SessionUser } from "@/lib/auth/permissions";
 import { getCurrentCycle } from "@/lib/queries/seguimiento";
+import { logActivity } from "@/lib/services/activity";
+import { cycleWeek, isValidKey } from "@/lib/dates";
+import { errorMessage, ForbiddenError } from "./_shared";
 
-export type CreateBitacoraInput = {
-  areaId: string;
-  date: string; // YYYY-MM-DD
-  tipo: "avance" | "dificultad" | "pedido_de_apoyo" | "acuerdo" | "otro";
-  whatHappened: string;
-  nextStep?: string;
-  areaStatus?: "completado" | "va_bien" | "con_dificultades" | "en_riesgo" | "sin_novedades" | null;
-  commentDirective?: string;
-  createdBy?: string;
-};
+type Result = { error?: string; success?: boolean };
 
-export async function createBitacoraEntry(input: CreateBitacoraInput) {
-  const cycle = await getCurrentCycle();
-  if (!cycle) {
-    return { error: "No hay un ciclo activo configurado." };
-  }
+/** Solo quienes tienen acceso a Seguimiento pueden escribir */
+async function seguimientoUser() {
+  const user = await actionUser();
+  if (!can(user, "seguimiento")) throw new ForbiddenError("No tienes acceso a Seguimiento.");
+  return user;
+}
 
-  const dateObj = new Date(input.date);
-  const weekNumber = getWeekNumber(dateObj, new Date(cycle.startDate));
+/** La directiva registra para cualquier área; el resto, solo para las suyas */
+function canWriteArea(user: SessionUser, areaId: string) {
+  return user.isDirectiva || user.areaIds.includes(areaId);
+}
 
+function revalidateSeguimiento() {
+  revalidatePath("/seguimiento", "layout");
+}
+
+const dateKey = z.string().refine((v) => isValidKey(v), "Fecha inválida.");
+const optionalText = (max: number) =>
+  z
+    .string()
+    .max(max)
+    .optional()
+    .transform((v) => (v?.trim() ? v.trim() : null));
+
+/* ───────────── Bitácora ───────────── */
+
+const bitacoraSchema = z.object({
+  areaId: z.string().uuid("Elige un área."),
+  date: dateKey,
+  tipo: z.enum(["avance", "dificultad", "pedido_de_apoyo", "acuerdo", "otro"]),
+  whatHappened: z.string().trim().min(3, "Describe qué pasó.").max(2000),
+  nextStep: optionalText(1000),
+  areaStatus: z
+    .enum(["completado", "va_bien", "con_dificultades", "en_riesgo", "sin_novedades"])
+    .nullable()
+    .optional()
+    .transform((v) => v ?? null),
+  commentDirective: optionalText(2000),
+});
+
+export type CreateBitacoraInput = z.input<typeof bitacoraSchema>;
+
+export async function createBitacoraEntry(input: CreateBitacoraInput): Promise<Result> {
   try {
+    const user = await seguimientoUser();
+    const data = bitacoraSchema.parse(input);
+    if (!canWriteArea(user, data.areaId)) throw new ForbiddenError("Solo puedes registrar novedades de tus áreas.");
+    const cycle = await getCurrentCycle();
+    if (!cycle) return { error: "No hay un ciclo activo configurado." };
+
+    const weekNumber = cycleWeek(data.date, cycle.startDate);
+    if (weekNumber === 0) return { error: "La fecha es anterior al inicio del ciclo actual." };
+
     const [entry] = await db
       .insert(bitacoraEntries)
       .values({
         cycleId: cycle.id,
-        areaId: input.areaId,
-        date: input.date,
+        areaId: data.areaId,
+        date: data.date,
         weekNumber,
-        tipo: input.tipo,
-        whatHappened: input.whatHappened,
-        nextStep: input.nextStep || null,
-        areaStatus: input.areaStatus || null,
-        createdBy: input.createdBy || null,
-        commentDirective: input.commentDirective || null,
+        tipo: data.tipo,
+        whatHappened: data.whatHappened,
+        nextStep: data.nextStep,
+        areaStatus: data.areaStatus,
+        createdBy: user.id,
+        commentDirective: data.commentDirective,
       })
-      .returning();
+      .returning({ id: bitacoraEntries.id });
 
-    // Si se registró un cambio de estado, actualizamos el snapshot semanal
-    if (input.areaStatus) {
+    // Si se registró un estado, actualizamos el resumen semanal del área
+    if (data.areaStatus) {
       await db
         .insert(areaWeeklyStatus)
-        .values({
-          cycleId: cycle.id,
-          areaId: input.areaId,
-          weekNumber,
-          status: input.areaStatus,
-        })
+        .values({ cycleId: cycle.id, areaId: data.areaId, weekNumber, status: data.areaStatus })
         .onConflictDoUpdate({
-          target: [
-            areaWeeklyStatus.cycleId,
-            areaWeeklyStatus.areaId,
-            areaWeeklyStatus.weekNumber,
-          ],
-          set: {
-            status: input.areaStatus,
-            recordedAt: new Date(),
-          },
-        })
-        .catch(async () => {
-          // Fallback si el constraint aún no existe
-          await db
-            .update(areaWeeklyStatus)
-            .set({ status: input.areaStatus!, recordedAt: new Date() })
-            .where(
-              and(
-                eq(areaWeeklyStatus.cycleId, cycle.id),
-                eq(areaWeeklyStatus.areaId, input.areaId),
-                eq(areaWeeklyStatus.weekNumber, weekNumber)
-              )
-            );
+          target: [areaWeeklyStatus.cycleId, areaWeeklyStatus.areaId, areaWeeklyStatus.weekNumber],
+          set: { status: data.areaStatus, recordedAt: new Date() },
         });
     }
 
-    revalidatePath("/seguimiento");
-    revalidatePath("/seguimiento/bitacora");
-    return { success: true, entry };
-  } catch (error) {
-    console.error("Error creating bitacora entry:", error);
-    return { error: "No se pudo guardar la novedad." };
+    await logActivity({
+      userId: user.id,
+      action: "created",
+      entityType: "bitacora",
+      entityId: entry.id,
+      summary: `registró una novedad en la bitácora (semana ${weekNumber})`,
+      areaId: data.areaId,
+    });
+    revalidateSeguimiento();
+    return { success: true };
+  } catch (e) {
+    return { error: errorMessage(e, "No se pudo guardar la novedad.") };
   }
 }
 
-export async function resolveBitacoraEntry(id: string) {
+export async function resolveBitacoraEntry(id: string): Promise<Result> {
   try {
+    const user = await seguimientoUser();
+    const [entry] = await db
+      .select({ areaId: bitacoraEntries.areaId })
+      .from(bitacoraEntries)
+      .where(eq(bitacoraEntries.id, z.string().uuid().parse(id)))
+      .limit(1);
+    if (!entry) return { error: "La novedad ya no existe." };
+    if (!canWriteArea(user, entry.areaId)) throw new ForbiddenError();
+
     await db
       .update(bitacoraEntries)
-      .set({
-        isResolved: true,
-        resolvedAt: new Date(),
-        updatedAt: new Date(),
-      })
+      .set({ isResolved: true, resolvedAt: new Date(), updatedAt: new Date() })
       .where(eq(bitacoraEntries.id, id));
-
-    revalidatePath("/seguimiento");
-    revalidatePath("/seguimiento/bitacora");
+    revalidateSeguimiento();
     return { success: true };
-  } catch (error) {
-    console.error("Error resolving entry:", error);
-    return { error: "No se pudo marcar como resuelto." };
+  } catch (e) {
+    return { error: errorMessage(e, "No se pudo marcar como resuelto.") };
   }
 }
 
-export type CreateAgendaInput = {
-  weekNumber: number;
-  day?: string;
-  activity: string;
-  responsibleLabel?: string;
-  responsibleId?: string;
-  tipo: "reunion" | "decision" | "seguimiento" | "gestion" | "otro";
-  relatedAreaId?: string;
-  createdBy?: string;
-};
+/* ───────────── Agenda de la directiva ───────────── */
 
-export async function createDirectiveAgendaItem(input: CreateAgendaInput) {
-  const cycle = await getCurrentCycle();
-  if (!cycle) {
-    return { error: "No hay un ciclo activo configurado." };
-  }
+const agendaSchema = z.object({
+  weekNumber: z.coerce.number().int().min(1, "Semana inválida.").max(60, "Semana inválida."),
+  day: z
+    .string()
+    .optional()
+    .transform((v) => (v ? v : null))
+    .refine((v) => v === null || isValidKey(v), "Día inválido."),
+  activity: z.string().trim().min(3, "Escribe la actividad.").max(500),
+  responsibleLabel: optionalText(120),
+  tipo: z.enum(["reunion", "decision", "seguimiento", "gestion", "otro"]),
+  relatedAreaId: z
+    .string()
+    .optional()
+    .transform((v) => (v ? v : null))
+    .pipe(z.string().uuid().nullable()),
+});
 
+export type CreateAgendaInput = z.input<typeof agendaSchema>;
+
+export async function createDirectiveAgendaItem(input: CreateAgendaInput): Promise<Result> {
   try {
-    const [item] = await db
-      .insert(directiveAgenda)
-      .values({
-        cycleId: cycle.id,
-        weekNumber: input.weekNumber,
-        day: input.day || null,
-        activity: input.activity,
-        responsibleLabel: input.responsibleLabel || null,
-        responsibleId: input.responsibleId || null,
-        tipo: input.tipo,
-        relatedAreaId: input.relatedAreaId || null,
-        createdBy: input.createdBy || null,
-        status: "por_hacer",
-      })
-      .returning();
+    const user = await seguimientoUser();
+    if (!user.isDirectiva) throw new ForbiddenError("Solo la directiva puede editar su agenda.");
+    const data = agendaSchema.parse(input);
+    const cycle = await getCurrentCycle();
+    if (!cycle) return { error: "No hay un ciclo activo configurado." };
+    if (data.day && cycleWeek(data.day, cycle.startDate) !== data.weekNumber)
+      return { error: `El día elegido no cae en la semana ${data.weekNumber} del ciclo.` };
 
-    revalidatePath("/seguimiento");
-    revalidatePath("/seguimiento/agenda");
-    return { success: true, item };
-  } catch (error) {
-    console.error("Error creating agenda item:", error);
-    return { error: "No se pudo guardar la actividad." };
+    await db.insert(directiveAgenda).values({
+      cycleId: cycle.id,
+      weekNumber: data.weekNumber,
+      day: data.day,
+      activity: data.activity,
+      responsibleLabel: data.responsibleLabel,
+      tipo: data.tipo,
+      relatedAreaId: data.relatedAreaId,
+      createdBy: user.id,
+      status: "por_hacer",
+    });
+    revalidateSeguimiento();
+    return { success: true };
+  } catch (e) {
+    return { error: errorMessage(e, "No se pudo guardar la actividad.") };
   }
 }
+
+const agendaStatusSchema = z.enum(["por_hacer", "en_curso", "hecho", "cancelado"]);
 
 export async function updateAgendaStatus(
   id: string,
-  status: "por_hacer" | "en_curso" | "hecho" | "cancelado",
+  status: z.infer<typeof agendaStatusSchema>,
   result?: string
-) {
+): Promise<Result> {
   try {
+    const user = await seguimientoUser();
+    if (!user.isDirectiva) throw new ForbiddenError("Solo la directiva puede editar su agenda.");
+    const s = agendaStatusSchema.parse(status);
     await db
       .update(directiveAgenda)
       .set({
-        status,
-        result: result || null,
+        status: s,
+        // Solo se toca el resultado si se envía uno (antes se borraba en cada cambio de estado)
+        ...(result !== undefined ? { result: result.trim() || null } : {}),
         updatedAt: new Date(),
       })
-      .where(eq(directiveAgenda.id, id));
-
-    revalidatePath("/seguimiento");
-    revalidatePath("/seguimiento/agenda");
+      .where(eq(directiveAgenda.id, z.string().uuid().parse(id)));
+    revalidateSeguimiento();
     return { success: true };
-  } catch (error) {
-    console.error("Error updating agenda status:", error);
-    return { error: "No se pudo actualizar el estado." };
+  } catch (e) {
+    return { error: errorMessage(e, "No se pudo actualizar el estado.") };
   }
 }

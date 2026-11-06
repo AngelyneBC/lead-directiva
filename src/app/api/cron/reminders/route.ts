@@ -1,0 +1,19 @@
+import { eq } from "drizzle-orm";
+import { db } from "@/db";
+import { users } from "@/db/schema";
+import { syncAlertsForUser } from "@/lib/services/activity";
+
+/**
+ * Genera recordatorios y alertas de tareas vencidas para todos los usuarios activos.
+ * Vercel Cron lo llama con "Authorization: Bearer $CRON_SECRET" (ver vercel.json).
+ * Además, cada usuario recibe sus alertas al abrir la app, así que esto es un complemento.
+ */
+export async function GET(req: Request) {
+  const secret = process.env.CRON_SECRET;
+  if (!secret || req.headers.get("authorization") !== `Bearer ${secret}`) {
+    return new Response("No autorizado", { status: 401 });
+  }
+  const active = await db.select({ id: users.id }).from(users).where(eq(users.isActive, true));
+  for (const u of active) await syncAlertsForUser(u.id);
+  return Response.json({ ok: true, users: active.length });
+}
