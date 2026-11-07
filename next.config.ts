@@ -3,6 +3,10 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   // Evita que Next tome otra carpeta como raíz (hay un package-lock.json en el perfil del usuario)
   outputFileTracingRoot: process.cwd(),
+  // El generador de PDF (bitácora mensual) se usa tal cual en el servidor, sin empaquetar
+  serverExternalPackages: ["@react-pdf/renderer"],
+  // El logo opcional del encabezado del PDF se lee del disco
+  outputFileTracingIncludes: { "/api/reportes/mensual/[periodo]": ["./public/brand/**"] },
   experimental: {
     // Permite subir adjuntos de hasta ~4 MB desde server actions
     serverActions: { bodySizeLimit: "5mb" },

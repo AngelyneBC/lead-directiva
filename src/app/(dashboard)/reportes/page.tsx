@@ -1,8 +1,10 @@
 import { and, eq, gte, isNotNull, lt, sql } from "drizzle-orm";
-import { AlertTriangle, CheckCircle2, Clock, Inbox } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, Download, FileText, Inbox } from "lucide-react";
 import { db } from "@/db";
 import { calendars, eventAreas, eventParticipants, events, requests } from "@/db/schema";
 import { requireCapability } from "@/lib/auth/session";
+import { canSeeMonthlyReport } from "@/lib/auth/permissions";
+import { periodOfDay, reportFileName, reportLink, shiftPeriod } from "@/lib/reports/monthly";
 import { getActiveAreas } from "@/lib/queries/common";
 import { getAreaStats } from "@/lib/queries/areas";
 import { addDays, startOfDay, todayKey } from "@/lib/dates";
@@ -21,7 +23,7 @@ const SEG = {
 
 export default async function ReportsPage({ searchParams }: { searchParams: Promise<{ range?: string }> }) {
   const { range: r } = await searchParams;
-  await requireCapability("reports");
+  const user = await requireCapability("reports");
   const range = r === "90" || r === "365" ? r : "30";
   const today = todayKey();
   const from = startOfDay(addDays(today, -Number(range)));
@@ -92,6 +94,8 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
           />
         </div>
       </PageHeader>
+
+      {canSeeMonthlyReport(user) && <MonthlyReports today={today} />}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat icon={<CheckCircle2 className="size-5 text-[#0ca30c]" />} label="Avance general" value={`${totals.total ? Math.round((totals.done / totals.total) * 100) : 0}%`} hint={`${totals.done} de ${totals.total} tareas`} />
@@ -228,5 +232,39 @@ function Stat({ icon, label, value, hint }: { icon: React.ReactNode; label: stri
       <p className="text-xs font-medium text-zinc-600">{label}</p>
       <p className="text-[11px] text-zinc-400">{hint}</p>
     </div>
+  );
+}
+
+/** Descarga de la bitácora mensual en PDF (Presidencia, Vicepresidencia, Chief of Staff) */
+function MonthlyReports({ today }: { today: string }) {
+  const current = periodOfDay(today);
+  const months = Array.from({ length: 7 }, (_, i) => shiftPeriod(current, -i));
+  return (
+    <Card id="bitacora-mensual" className="scroll-mt-20">
+      <CardHeader title="Bitácora mensual (PDF)" />
+      <p className="px-5 pt-3 text-xs text-zinc-500">
+        El día 1 de cada mes llega un correo a Presidencia, Vicepresidencia y Chief of Staff con el enlace al reporte del mes
+        anterior.
+      </p>
+      <ul className="divide-y divide-zinc-100">
+        {months.map((p, i) => (
+          <li key={p.key} className="flex items-center justify-between gap-3 px-5 py-2.5">
+            <span className="flex min-w-0 items-center gap-2 text-sm text-zinc-800">
+              <FileText className="size-4 shrink-0 text-zinc-400" />
+              <span className="truncate">{p.title}</span>
+              {i === 0 && <span className="rounded-md bg-zinc-100 px-1.5 py-0.5 text-[11px] text-zinc-500">En curso</span>}
+            </span>
+            <a
+              href={reportLink(p)}
+              download={reportFileName(p)}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-medium shadow-xs hover:bg-zinc-50"
+            >
+              <Download className="size-3.5" />
+              Descargar
+            </a>
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }

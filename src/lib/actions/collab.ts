@@ -315,5 +315,7 @@ export async function openNotification(id: string) {
     .where(and(eq(notifications.id, uuid.parse(id)), eq(notifications.userId, user.id)))
     .returning({ link: notifications.link });
   revalidatePath("/", "layout");
+  // Los PDF (bitácora mensual) se descargan desde Reportes: un redirect a un archivo no navega bien
+  if (n?.link?.endsWith(".pdf")) redirect("/reportes#bitacora-mensual");
   redirect(n?.link && n.link.startsWith("/") ? n.link : "/notificaciones");
 }

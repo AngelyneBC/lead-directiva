@@ -89,6 +89,7 @@ alguien abre la app.
 | `/buscar` | Buscador general: eventos, tareas, comunicados, solicitudes, documentos |
 | `/historial` | Registro de actividades y modificaciones |
 | `/reportes` | Avance por área, asistencia, solicitudes |
+| `/reportes` → *Bitácora mensual* | PDF del mes (formato de los lineamientos de documentación). El día 1 a las 8:00 llega un correo con el enlace a Presidencia, Vicepresidencia y Chief of Staff. Logo del encabezado: `public/brand/logo-lead.png` |
 | `/seguimiento` | Bitácora semanal y agenda de la directiva |
 | `/admin/*` | Usuarios, áreas y accesos a calendarios |
 

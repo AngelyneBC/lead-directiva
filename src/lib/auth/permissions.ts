@@ -132,6 +132,13 @@ export function hasRole(user: SessionUser, role: UserRole) {
   return user.roles.some((r) => r.role === role);
 }
 
+/** Bitácora mensual (PDF): solo Presidencia, Vicepresidencia y Chief of Staff (y el admin) */
+export const MONTHLY_REPORT_ROLES: UserRole[] = ["presidencia", "vicepresidencia", "chief_of_staff"];
+
+export function canSeeMonthlyReport(user: SessionUser) {
+  return user.isAdmin || user.roles.some((r) => MONTHLY_REPORT_ROLES.includes(r.role));
+}
+
 /** Crear / editar subáreas y asignar voluntarias: líderes y sublíderes del área, y la directiva */
 export function canManageSubareas(user: SessionUser, areaId: string) {
   return user.isAdmin || user.isDirectiva || user.leadAreaIds.includes(areaId);
