@@ -163,7 +163,10 @@ export function calendarLevel(user: SessionUser, cal: CalendarLike, access: Cale
   if (cal.type === "general") {
     level = can(user, "manage_all_events") ? "editar" : "ver";
   } else if (cal.type === "area") {
-    if (isOnlyMember(user) && !(cal.areaId && user.areaIds.includes(cal.areaId))) level = "none";
+    // Calendario de otra área: solo la directiva (o quien edita todos los eventos) lo ve.
+    // Líderes, sublíderes y voluntarias solo ven el de sus áreas (y los eventos donde los agregaron).
+    const ownArea = !!cal.areaId && user.areaIds.includes(cal.areaId);
+    if (!ownArea && !user.isDirectiva && !can(user, "manage_all_events")) level = "none";
     else
       level =
         can(user, "manage_all_events") || (cal.areaId && user.leadAreaIds.includes(cal.areaId)) ? "editar" : "ver";
