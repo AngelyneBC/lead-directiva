@@ -5,8 +5,16 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: process.cwd(),
   // El generador de PDF (bitácora mensual) se usa tal cual en el servidor, sin empaquetar
   serverExternalPackages: ["@react-pdf/renderer"],
-  // El logo opcional del encabezado del PDF se lee del disco
-  outputFileTracingIncludes: { "/api/reportes/mensual/[periodo]": ["./public/brand/**"] },
+  // Archivos que el PDF lee del disco y Vercel no detecta solo:
+  // el logo del encabezado y las fuentes estándar de pdfkit (se cargan con require dinámico)
+  outputFileTracingIncludes: {
+    "/api/reportes/mensual/[periodo]": [
+      "./public/brand/**",
+      "./node_modules/pdfkit/js/standard-fonts/**",
+      "./node_modules/pdfkit/js/data/**",
+      "./node_modules/pdfkit/package.json",
+    ],
+  },
   experimental: {
     // Permite subir adjuntos de hasta ~4 MB desde server actions
     serverActions: { bodySizeLimit: "5mb" },
