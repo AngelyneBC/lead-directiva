@@ -59,8 +59,14 @@ export default async function CalendarPage({
     next = addDays(date, 1);
   }
 
+  // Vista general: sin filtro, así también salen los eventos de otros calendarios donde participa
   const events = selected.length
-    ? await getEventsInRange(user, startOfDay(days[0]), startOfDay(addDays(days[days.length - 1], 1)), selected)
+    ? await getEventsInRange(
+        user,
+        startOfDay(days[0]),
+        startOfDay(addDays(days[days.length - 1], 1)),
+        selected.length === allIds.length ? undefined : selected
+      )
     : [];
 
   const href = (o: { view?: View; date?: string; cal?: string[] | null }) => {

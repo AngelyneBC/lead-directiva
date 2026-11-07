@@ -2,7 +2,7 @@ import { and, asc, eq, gt, ilike, inArray, lt, or } from "drizzle-orm";
 import { db } from "@/db";
 import { eventAreas, eventParticipants, eventReminders, events, users } from "@/db/schema";
 import { canEditEvent, canViewEvent, type EventVisibility, type SessionUser } from "@/lib/auth/permissions";
-import { getActiveAreas, getCalendarsForUser, type CalendarWithLevel } from "./common";
+import { getActiveAreas, getAllCalendarsWithLevel, getCalendarsForUser, type CalendarWithLevel } from "./common";
 
 export type EventItem = {
   id: string;
@@ -27,7 +27,7 @@ type EventRow = typeof events.$inferSelect;
 
 async function enrich(user: SessionUser, rows: EventRow[]): Promise<EventItem[]> {
   if (rows.length === 0) return [];
-  const [cals, allAreas] = await Promise.all([getCalendarsForUser(user), getActiveAreas()]);
+  const [cals, allAreas] = await Promise.all([getAllCalendarsWithLevel(user), getActiveAreas()]);
   const calById = new Map(cals.map((c) => [c.id, c]));
   const areaById = new Map(allAreas.map((a) => [a.id, a]));
   const ids = rows.map((r) => r.id);
@@ -74,11 +74,20 @@ export async function getEventsInRange(user: SessionUser, from: Date, to: Date, 
   const cals = await getCalendarsForUser(user);
   let ids = cals.map((c) => c.id);
   if (calendarIds?.length) ids = ids.filter((id) => calendarIds.includes(id));
-  if (ids.length === 0) return [];
+  // Además, eventos de otros calendarios en los que participa (solo en la vista sin filtro)
+  const mine = db.select({ id: eventParticipants.eventId }).from(eventParticipants).where(eq(eventParticipants.userId, user.id));
+  const scope = calendarIds?.length
+    ? ids.length
+      ? inArray(events.calendarId, ids)
+      : undefined
+    : ids.length
+      ? or(inArray(events.calendarId, ids), inArray(events.id, mine))
+      : inArray(events.id, mine);
+  if (!scope) return [];
   const rows = await db
     .select()
     .from(events)
-    .where(and(inArray(events.calendarId, ids), lt(events.startAt, to), gt(events.endAt, from)))
+    .where(and(scope, lt(events.startAt, to), gt(events.endAt, from)))
     .orderBy(asc(events.startAt));
   return enrich(user, rows);
 }

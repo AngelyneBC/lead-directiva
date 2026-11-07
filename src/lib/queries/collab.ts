@@ -1,7 +1,7 @@
 import { and, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { activityLog, announcements, areas, notifications, users } from "@/db/schema";
-import { can, canViewAnnouncement, type SessionUser } from "@/lib/auth/permissions";
+import { can, canViewAnnouncement, isOnlyMember, type SessionUser } from "@/lib/auth/permissions";
 
 export async function getAnnouncements(user: SessionUser, opts: { limit?: number; q?: string } = {}) {
   const rows = await db
@@ -56,7 +56,12 @@ export async function getActivity(
   const where: SQL[] = [];
   const seeAll = can(user, "view_all_activity") && !opts.onlyMyAreas;
   if (!seeAll) {
-    const mine = user.areaIds.length
+    // Una voluntaria: solo lo que hizo ella y lo que pasa en sus tareas y eventos
+    const mine = isOnlyMember(user)
+      ? sql`(${activityLog.userId} = ${user.id}
+          or (${activityLog.entityType} = 'task' and ${activityLog.entityId} in (select task_id from task_assignees where user_id = ${user.id}))
+          or (${activityLog.entityType} = 'event' and ${activityLog.entityId} in (select event_id from event_participants where user_id = ${user.id})))`
+      : user.areaIds.length
       ? sql`(${activityLog.userId} = ${user.id} or ${activityLog.areaId} in (${sql.join(
           user.areaIds.map((a) => sql`${a}`),
           sql`, `

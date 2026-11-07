@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { activityLog, areas, attachments, subareas, taskAssignees, taskComments, tasks, users } from "@/db/schema";
-import { canManageTask, canViewTask, canWorkOnTask, type SessionUser } from "@/lib/auth/permissions";
+import { canManageTask, canViewTask, canWorkOnTask, isOnlyMember, type SessionUser } from "@/lib/auth/permissions";
 import type { TaskPriority, TaskStatus } from "@/types";
 
 export type TaskListItem = {
@@ -43,6 +43,14 @@ export async function getTasks(user: SessionUser, f: TaskFilters = {}): Promise<
   const where: SQL[] = [];
   if (f.parentId === undefined || f.parentId === null) where.push(isNull(tasks.parentTaskId));
   else where.push(eq(tasks.parentTaskId, f.parentId));
+  // Una voluntaria solo ve sus tareas (asignadas o creadas por ella)
+  if (isOnlyMember(user))
+    where.push(
+      or(
+        eq(tasks.createdBy, user.id),
+        inArray(tasks.id, db.select({ id: taskAssignees.taskId }).from(taskAssignees).where(eq(taskAssignees.userId, user.id)))
+      )!
+    );
   if (f.areaId) where.push(eq(tasks.areaId, f.areaId));
   if (f.subareaIds) {
     if (f.subareaIds.length === 0) return [];

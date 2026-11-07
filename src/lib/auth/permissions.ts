@@ -113,6 +113,21 @@ export function can(user: SessionUser, cap: Capability) {
   return user.isAdmin || user.caps.includes(cap);
 }
 
+/**
+ * Solo miembro (voluntaria): no es líder, sublíder ni directiva y no tiene permisos globales.
+ * Ve únicamente su propio calendario, sus tareas y sus solicitudes.
+ */
+export function isOnlyMember(user: SessionUser) {
+  return (
+    !user.isAdmin &&
+    !user.isDirectiva &&
+    user.leadAreaIds.length === 0 &&
+    !can(user, "manage_all_events") &&
+    !can(user, "manage_all_tasks") &&
+    !can(user, "approve")
+  );
+}
+
 export function hasRole(user: SessionUser, role: UserRole) {
   return user.roles.some((r) => r.role === role);
 }
@@ -148,8 +163,10 @@ export function calendarLevel(user: SessionUser, cal: CalendarLike, access: Cale
   if (cal.type === "general") {
     level = can(user, "manage_all_events") ? "editar" : "ver";
   } else if (cal.type === "area") {
-    level =
-      can(user, "manage_all_events") || (cal.areaId && user.leadAreaIds.includes(cal.areaId)) ? "editar" : "ver";
+    if (isOnlyMember(user) && !(cal.areaId && user.areaIds.includes(cal.areaId))) level = "none";
+    else
+      level =
+        can(user, "manage_all_events") || (cal.areaId && user.leadAreaIds.includes(cal.areaId)) ? "editar" : "ver";
   } else if (cal.ownerId === user.id) {
     level = "administrar";
   }
@@ -172,8 +189,9 @@ export function canViewEvent(
   areaIds: string[],
   participantIds: string[]
 ) {
-  if (level === "none") return false;
   const involved = ev.createdBy === user.id || participantIds.includes(user.id);
+  if (involved) return true;
+  if (level === "none") return false;
   if (ev.visibility === "privado") return atLeast(level, "editar") || involved;
   if (ev.visibility === "lideres")
     return user.isDirectiva || user.leadAreaIds.length > 0 || atLeast(level, "editar") || involved;
@@ -199,6 +217,8 @@ export function canManageTask(user: SessionUser, t: TaskLike) {
 }
 
 export function canViewTask(user: SessionUser, t: TaskLike, assigneeIds: string[]) {
+  // Una voluntaria solo ve sus tareas (asignadas o creadas por ella)
+  if (isOnlyMember(user)) return assigneeIds.includes(user.id) || t.createdBy === user.id;
   if (!t.isPrivate) return true;
   return user.isDirectiva || canManageTask(user, t) || assigneeIds.includes(user.id);
 }
@@ -224,12 +244,13 @@ type RequestLike = {
 };
 
 export function canViewRequest(user: SessionUser, r: RequestLike) {
+  // Las solicitudes son de líderes, sublíderes y directiva: una voluntaria solo ve las que ella envió
   return (
     user.isDirectiva ||
     can(user, "approve") ||
     r.createdBy === user.id ||
-    (!!r.fromAreaId && user.areaIds.includes(r.fromAreaId)) ||
-    (!!r.toAreaId && user.areaIds.includes(r.toAreaId))
+    (!!r.fromAreaId && user.leadAreaIds.includes(r.fromAreaId)) ||
+    (!!r.toAreaId && user.leadAreaIds.includes(r.toAreaId))
   );
 }
 

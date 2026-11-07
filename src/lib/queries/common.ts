@@ -74,6 +74,11 @@ export type CalendarWithLevel = {
 
 /** Calendarios que el usuario puede ver, con su nivel de acceso */
 export const getCalendarsForUser = cache(async (user: SessionUser): Promise<CalendarWithLevel[]> => {
+  return (await getAllCalendarsWithLevel(user)).filter((c) => c.level !== "none");
+});
+
+/** Todos los calendarios activos con el nivel del usuario (incluye "none": sirve para eventos donde participa) */
+export const getAllCalendarsWithLevel = cache(async (user: SessionUser): Promise<CalendarWithLevel[]> => {
   const [cals, access, areaRows] = await Promise.all([
     db.select().from(calendars).where(eq(calendars.isActive, true)),
     db.select().from(calendarAccess),
@@ -93,7 +98,6 @@ export const getCalendarsForUser = cache(async (user: SessionUser): Promise<Cale
       color: c.color || (c.areaId ? areaById.get(c.areaId)?.color : null) || DEFAULT_COLOR,
       level: calendarLevel(user, c, access),
     }))
-    .filter((c) => c.level !== "none")
     .sort((a, b) => typeOrder[a.type] - typeOrder[b.type] || a.name.localeCompare(b.name));
 });
 
