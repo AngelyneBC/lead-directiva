@@ -1,6 +1,6 @@
 import { requireUser } from "@/lib/auth/session";
 import { can } from "@/lib/auth/permissions";
-import { getActiveAreas, getActiveUsers } from "@/lib/queries/common";
+import { getActiveAreas, getActiveUsers, teamAreasFor, teamFor } from "@/lib/queries/common";
 import { TaskForm } from "@/components/tasks/task-form";
 import { PageHeader } from "@/components/ui";
 
@@ -19,7 +19,8 @@ export default async function NewTaskPage({ searchParams }: { searchParams: Prom
       <TaskForm
         cancelHref="/tareas"
         areas={allowed}
-        users={users}
+        users={teamFor(user, users, [])}
+        teams={teamAreasFor(user, areas)}
         values={{
           title: "",
           description: "",

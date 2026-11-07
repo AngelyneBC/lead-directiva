@@ -9,6 +9,7 @@ import { attachments, taskAssignees, taskComments, tasks } from "@/db/schema";
 import { actionUser } from "@/lib/auth/session";
 import { canCreateTaskIn } from "@/lib/auth/permissions";
 import { taskAccess } from "@/lib/services/access";
+import { getActiveUsers, teamFor } from "@/lib/queries/common";
 import { logActivity, notify } from "@/lib/services/activity";
 import { isValidKey } from "@/lib/dates";
 import { TASK_STATUS } from "@/lib/labels";
@@ -68,6 +69,10 @@ export async function saveTask(_prev: ActionState, fd: FormData): Promise<Action
         values.isPrivate = access.task.isPrivate;
       } else if (data.areaId !== access.task.areaId) assert(canCreateTaskIn(user, data.areaId), "No puedes mover la tarea a esa área.");
       previous = access.assigneeIds;
+      // Solo se puede asignar a gente del propio equipo (la directiva, a cualquiera)
+      const allowedIds = new Set(teamFor(user, await getActiveUsers(), previous).map((u) => u.id));
+      const outside = assignees.filter((a) => !allowedIds.has(a));
+      assert(outside.length === 0, "Solo puedes asignar tareas a personas de tu equipo.");
       await db
         .update(tasks)
         .set({
@@ -88,6 +93,10 @@ export async function saveTask(_prev: ActionState, fd: FormData): Promise<Action
         assert(canCreateTaskIn(user, data.areaId), "Solo puedes crear tareas en tus áreas.");
       }
       if (!data.areaId && !data.parentTaskId && assignees.length === 0) assignees = [user.id];
+      // Solo se puede asignar a gente del propio equipo (la directiva, a cualquiera)
+      const allowedIds = new Set(teamFor(user, await getActiveUsers(), previous).map((u) => u.id));
+      const outside = assignees.filter((a) => !allowedIds.has(a));
+      assert(outside.length === 0, "Solo puedes asignar tareas a personas de tu equipo.");
       const [created] = await db
         .insert(tasks)
         .values({

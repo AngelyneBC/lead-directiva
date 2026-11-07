@@ -49,7 +49,8 @@ const ROLE_CAPS: Record<UserRole, Capability[]> = {
   vicepresidencia: ["manage_all_events", "manage_all_tasks", "announce", "approve", "reports", "view_all_activity", "seguimiento"],
   chief_of_staff: ["manage_all_events", "manage_all_tasks", "announce", "reports", "view_all_activity", "seguimiento"],
   lider: ["announce", "reports", "seguimiento"],
-  sublider: [],
+  // El sublíder tiene el mismo nivel que el líder
+  sublider: ["announce", "reports", "seguimiento"],
   miembro: [],
 };
 
@@ -114,6 +115,11 @@ export function can(user: SessionUser, cap: Capability) {
 
 export function hasRole(user: SessionUser, role: UserRole) {
   return user.roles.some((r) => r.role === role);
+}
+
+/** Crear / editar subáreas y asignar voluntarias: líderes y sublíderes del área, y la directiva */
+export function canManageSubareas(user: SessionUser, areaId: string) {
+  return user.isAdmin || user.isDirectiva || user.leadAreaIds.includes(areaId);
 }
 
 /* ───────────── Calendarios ───────────── */

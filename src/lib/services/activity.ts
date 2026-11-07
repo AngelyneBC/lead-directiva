@@ -7,13 +7,15 @@ import {
   eventReminders,
   events,
   notifications,
+  requests,
   taskAssignees,
   tasks,
   userRoles,
   users,
 } from "@/db/schema";
 import { emailEnabled, sendEmail } from "@/lib/services/email";
-import { addDays, formatDateTime, todayKey } from "@/lib/dates";
+import { addDays, formatDateTime, formatKey, todayKey } from "@/lib/dates";
+import { buildSessionUser, canRespondRequest } from "@/lib/auth/permissions";
 
 /* ───────────── Historial ───────────── */
 
@@ -100,7 +102,7 @@ export async function deliverEmails(ids?: string[]) {
   let sent = 0;
   for (const r of rows) {
     try {
-      if (await sendEmail(r.email, r)) {
+      if ((await sendEmail(r.email, r)).ok) {
         await db.update(notifications).set({ emailedAt: new Date() }).where(eq(notifications.id, r.id));
         sent++;
       }
@@ -111,13 +113,13 @@ export async function deliverEmails(ids?: string[]) {
   return sent;
 }
 
-/** Directiva: admin, presidencia, vicepresidencia y chief of staff activos */
+/** Alta directiva (Presidencia, Vicepresidencia y Chief of Staff) activa: recibe avisos de la bitácora */
 export async function directivaIds() {
   const rows = await db
     .select({ id: userRoles.userId })
     .from(userRoles)
     .innerJoin(users, eq(users.id, userRoles.userId))
-    .where(and(inArray(userRoles.role, ["admin", "presidencia", "vicepresidencia", "chief_of_staff"]), eq(users.isActive, true)));
+    .where(and(inArray(userRoles.role, ["presidencia", "vicepresidencia", "chief_of_staff"]), eq(users.isActive, true)));
   return [...new Set(rows.map((r) => r.id))];
 }
 
@@ -189,6 +191,43 @@ export async function syncAlertsForUser(userId: string) {
       link: `/calendario/eventos/${e.id}`,
       dedupe: `rem:${e.id}:${e.minutesBefore}:${e.startAt.getTime()}`,
     });
+  }
+
+  // Solicitudes abiertas: recordar a quien debe responder y a quien la envió
+  const openReqs = await db
+    .select()
+    .from(requests)
+    .where(inArray(requests.status, ["pendiente", "en_proceso"]));
+  if (openReqs.length) {
+    const roles = await db.select({ role: userRoles.role, areaId: userRoles.areaId }).from(userRoles).where(eq(userRoles.userId, userId));
+    const me = buildSessionUser({ id: userId, email: "", fullName: "", title: null, avatarUrl: null }, roles, []);
+    for (const r of openReqs) {
+      const responder = canRespondRequest(me, r) && r.createdBy !== userId && !me.isAdmin;
+      const creator = r.createdBy === userId;
+      if (!responder && !creator) continue;
+      const link = `/solicitudes/${r.id}`;
+      const ageDays = Math.floor((now.getTime() - r.updatedAt.getTime()) / 86400000);
+      if (r.dueDate && r.dueDate <= tomorrow) {
+        const overdue = r.dueDate < today;
+        await notify([userId], {
+          type: "request",
+          title: `${overdue ? "Solicitud vencida" : r.dueDate === today ? "Solicitud para hoy" : "Solicitud para mañana"}: ${r.title}`,
+          body: `${responder ? "Te toca responder." : "Aún no tiene respuesta."} Fecha: ${formatKey(r.dueDate, { day: "numeric", month: "long" })}`,
+          link,
+          dedupe: `req-due:${r.id}:${r.dueDate}:${overdue ? "late" : r.dueDate === today ? "today" : "tomorrow"}`,
+        });
+      } else if (responder && r.status === "pendiente" && ageDays >= 3) {
+        // Sin fecha: recordatorio a los 3 días sin movimiento y luego cada semana
+        const week = Math.floor((ageDays - 3) / 7);
+        await notify([userId], {
+          type: "request",
+          title: `Solicitud pendiente de respuesta: ${r.title}`,
+          body: `Lleva ${ageDays} días sin movimiento.`,
+          link,
+          dedupe: `req-idle:${r.id}:${week}:${r.updatedAt.getTime()}`,
+        });
+      }
+    }
   }
 }
 

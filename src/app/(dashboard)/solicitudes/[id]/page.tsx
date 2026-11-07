@@ -1,13 +1,14 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, ArrowRight } from "lucide-react";
+import { ArrowLeft, ArrowRight, Trash2 } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
 import { ROLE_LABELS } from "@/lib/auth/permissions";
 import { getRequestDetail } from "@/lib/queries/requests";
 import { getAttachments } from "@/lib/queries/tasks";
 import { formatDateTime, formatKey } from "@/lib/dates";
 import { REQUEST_STATUS, REQUEST_TYPE } from "@/lib/labels";
-import { Attachments } from "@/components/forms";
+import { ActionButton, Attachments } from "@/components/forms";
+import { deleteRequest } from "@/lib/actions/collab";
 import { RequestUpdateForm } from "@/components/collab/request-forms";
 import { Avatar, Badge, Card, CardHeader } from "@/components/ui";
 
@@ -30,9 +31,20 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
-      <Link href="/solicitudes" className="inline-flex items-center gap-1.5 text-sm text-zinc-500 hover:text-zinc-800">
-        <ArrowLeft className="size-4" /> Solicitudes
-      </Link>
+      <div className="flex items-center justify-between">
+        <Link href="/solicitudes" className="inline-flex items-center gap-1.5 text-sm text-zinc-500 hover:text-zinc-800">
+          <ArrowLeft className="size-4" /> Solicitudes
+        </Link>
+        {user.isAdmin && (
+          <ActionButton
+            action={deleteRequest.bind(null, id)}
+            confirm="¿Eliminar esta solicitud con todo su seguimiento? No se puede deshacer."
+            className="rounded-lg border border-red-200 px-3 py-1.5 text-sm font-medium text-red-600 hover:bg-red-50"
+          >
+            <Trash2 className="size-4" /> Eliminar
+          </ActionButton>
+        )}
+      </div>
 
       <div>
         <div className="mb-2 flex flex-wrap items-center gap-2">

@@ -2,12 +2,14 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, CalendarDays, CheckSquare, Plus } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
-import { ROLE_LABELS } from "@/lib/auth/permissions";
+import { canManageSubareas, ROLE_LABELS } from "@/lib/auth/permissions";
 import { getActiveAreas, getCalendarsForUser } from "@/lib/queries/common";
 import { getAreaMembers } from "@/lib/queries/areas";
 import { getUpcomingEvents } from "@/lib/queries/events";
 import { getTasks } from "@/lib/queries/tasks";
 import { getActivity } from "@/lib/queries/collab";
+import { getSubareas } from "@/lib/queries/subareas";
+import { Subareas } from "@/components/areas/subareas";
 import { formatDateTime, formatRelative } from "@/lib/dates";
 import { Avatar, ButtonLink, Card, CardHeader, EmptyState } from "@/components/ui";
 import { TaskList } from "@/components/tasks/task-ui";
@@ -19,13 +21,26 @@ export default async function AreaPage({ params }: { params: Promise<{ slug: str
   const area = areas.find((a) => a.slug === slug);
   if (!area) notFound();
 
-  const [members, upcoming, tasks, cals, activity] = await Promise.all([
+  const [members, upcoming, tasks, cals, activity, subs] = await Promise.all([
     getAreaMembers(area.id),
     getUpcomingEvents(user, 30, 50),
     getTasks(user, { areaId: area.id }),
     getCalendarsForUser(user),
     getActivity(user, { areaId: area.id, limit: 8 }),
+    getSubareas(area.id),
   ]);
+  const pickerMembers = [...new Map(members.map((m) => [m.userId, m])).values()].map((m) => ({
+    id: m.userId,
+    fullName: m.fullName,
+    email: m.email,
+    avatarUrl: m.avatarUrl,
+    areaIds: [area.id],
+  }));
+  const subOf = (userId: string) =>
+    subs
+      .filter((s) => s.members.some((m) => m.userId === userId))
+      .map((s) => s.name)
+      .join(", ");
   const events = upcoming.filter((e) => e.areas.some((a) => a.id === area.id)).slice(0, 8);
   const areaCal = cals.find((c) => c.type === "area" && c.areaId === area.id);
 
@@ -53,6 +68,18 @@ export default async function AreaPage({ params }: { params: Promise<{ slug: str
           </ButtonLink>
         </div>
       </div>
+
+      <Card id="subareas">
+        <CardHeader title="Estructura de subáreas" />
+        <div className="p-5">
+          <Subareas
+            areaId={area.id}
+            subareas={subs}
+            members={pickerMembers}
+            canManage={canManageSubareas(user, area.id)}
+          />
+        </div>
+      </Card>
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
@@ -117,7 +144,7 @@ export default async function AreaPage({ params }: { params: Promise<{ slug: str
                   <Avatar name={m.fullName} src={m.avatarUrl} size={30} />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium text-zinc-800">{m.fullName}</p>
-                    <p className="truncate text-xs text-zinc-500">{m.title || m.email}</p>
+                    <p className="truncate text-xs text-zinc-500">{subOf(m.userId) || m.title || m.email}</p>
                   </div>
                   <span className="text-xs text-zinc-500">{ROLE_LABELS[m.role]}</span>
                 </li>

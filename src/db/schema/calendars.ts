@@ -69,12 +69,16 @@ export const events = pgTable(
     endAt: timestamp("end_at", { withTimezone: true }).notNull(),
     allDay: boolean("all_day").notNull().default(false),
     visibility: eventVisibilityEnum("visibility").notNull().default("publico"),
+    /** Eventos repetidos: todas las fechas de una serie comparten seriesId */
+    seriesId: uuid("series_id"),
+    /** daily | weekly | biweekly | monthly (solo informativo) */
+    recurrence: text("recurrence"),
     createdBy: uuid("created_by").references(() => users.id),
     updatedBy: uuid("updated_by").references(() => users.id),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("events_start_idx").on(t.startAt)]
+  (t) => [index("events_start_idx").on(t.startAt), index("events_series_idx").on(t.seriesId)]
 );
 
 /** Áreas involucradas (actividades multi-área) */

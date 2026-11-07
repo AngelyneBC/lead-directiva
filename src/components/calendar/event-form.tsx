@@ -6,6 +6,7 @@ import { saveEvent } from "@/lib/actions/events";
 import { ChipCheckboxes, SubmitButton, UserPicker, type PickerUser } from "@/components/forms";
 import { FormError } from "@/components/ui";
 import { REMINDER_OPTIONS, VISIBILITY } from "@/lib/labels";
+import { RECURRENCE, type Recurrence } from "@/lib/recurrence";
 
 export type EventFormValues = {
   id?: string;
@@ -23,6 +24,9 @@ export type EventFormValues = {
   responsibles: string[];
   participants: string[];
   reminders: number[];
+  /** Si ya es parte de una serie repetida */
+  seriesId?: string | null;
+  recurrence?: string | null;
 };
 
 export function EventForm({
@@ -30,9 +34,11 @@ export function EventForm({
   calendars,
   areas,
   users,
+  teams = [],
   cancelHref,
 }: {
   values: EventFormValues;
+  teams?: { id: string; name: string }[];
   calendars: { id: string; name: string; color: string; type: string; areaId: string | null }[];
   areas: { id: string; name: string; color: string }[];
   users: PickerUser[];
@@ -42,6 +48,14 @@ export function EventForm({
   const [allDay, setAllDay] = useState(values.allDay);
   const [calendarId, setCalendarId] = useState(values.calendarId);
   const cal = calendars.find((c) => c.id === calendarId);
+  const [repeat, setRepeat] = useState<Recurrence>("none");
+  const inSeries = !!values.seriesId;
+  const firstDay = (allDay ? values.startDate : values.start.slice(0, 10)) || values.startDate;
+  const defaultUntil = (() => {
+    const d = new Date(`${firstDay}T12:00:00Z`);
+    d.setUTCMonth(d.getUTCMonth() + 3);
+    return d.toISOString().slice(0, 10);
+  })();
 
   const sorted = [...calendars].sort((a, b) => a.type.localeCompare(b.type));
 
@@ -111,6 +125,52 @@ export function EventForm({
             </div>
           )}
           <p className="text-xs text-zinc-400">Hora de Lima (GMT-5)</p>
+
+          {inSeries ? (
+            <div className="rounded-lg border border-brand-200 bg-brand-50/50 p-3">
+              <p className="mb-2 text-sm font-medium text-zinc-800">
+                Evento repetido
+                {values.recurrence && values.recurrence in RECURRENCE
+                  ? ` · ${RECURRENCE[values.recurrence as Recurrence].toLowerCase()}`
+                  : ""}
+              </p>
+              <p className="mb-2 text-xs text-zinc-500">¿A qué fechas aplicar los cambios?</p>
+              <div className="flex flex-wrap gap-4 text-sm text-zinc-700">
+                <label className="flex items-center gap-2">
+                  <input type="radio" name="scope" value="this" defaultChecked className="accent-brand-600" /> Solo este
+                </label>
+                <label className="flex items-center gap-2">
+                  <input type="radio" name="scope" value="future" className="accent-brand-600" /> Este y los siguientes
+                </label>
+              </div>
+            </div>
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className="label" htmlFor="recurrence">Repetir</label>
+                <select
+                  id="recurrence"
+                  name="recurrence"
+                  value={repeat}
+                  onChange={(e) => setRepeat(e.target.value as Recurrence)}
+                  className="field"
+                >
+                  {(Object.keys(RECURRENCE) as Recurrence[]).map((r) => (
+                    <option key={r} value={r}>
+                      {RECURRENCE[r]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {repeat !== "none" && (
+                <div>
+                  <label className="label" htmlFor="repeatUntil">Hasta</label>
+                  <input id="repeatUntil" type="date" name="repeatUntil" required defaultValue={defaultUntil} min={firstDay} className="field" />
+                  <p className="mt-1 text-xs text-zinc-400">Máximo 1 año (100 fechas).</p>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         <div>
@@ -131,7 +191,7 @@ export function EventForm({
         </div>
         <div>
           <p className="label">Responsables</p>
-          <UserPicker users={users} name="responsibles" defaultValue={values.responsibles} placeholder="¿Quién organiza?" />
+          <UserPicker users={users} name="responsibles" defaultValue={values.responsibles} placeholder="¿Quién organiza?" teams={teams} />
         </div>
         <div>
           <p className="label">Participantes</p>
@@ -141,6 +201,7 @@ export function EventForm({
             defaultValue={values.participants}
             placeholder="¿Quiénes asisten?"
             areaFilterIds={cal?.areaId ? [cal.areaId] : undefined}
+            teams={teams}
           />
         </div>
       </div>

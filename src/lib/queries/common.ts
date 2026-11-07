@@ -2,7 +2,7 @@ import { cache } from "react";
 import { asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { areas, calendarAccess, calendars, userRoles, users } from "@/db/schema";
-import { calendarLevel, type AccessLevel, type SessionUser } from "@/lib/auth/permissions";
+import { calendarLevel, can, type AccessLevel, type SessionUser } from "@/lib/auth/permissions";
 
 export const DEFAULT_COLOR = "#6366F1";
 
@@ -46,6 +46,21 @@ export const getActiveUsers = cache(async (): Promise<UserLite[]> => {
     areaIds: [...new Set(roles.filter((r) => r.userId === u.id && r.areaId).map((r) => r.areaId as string))],
   }));
 });
+
+/**
+ * Personas que el usuario puede elegir en los selectores (asignar tareas, invitar a eventos):
+ * la directiva ve a todos; líderes, sublíderes y miembros solo a su equipo (sus áreas).
+ * `keep` conserva a quienes ya estaban elegidos para no perderlos al editar.
+ */
+export function teamFor(user: SessionUser, all: UserLite[], keep: string[] = []) {
+  if (user.isDirectiva || can(user, "manage_all_tasks")) return all;
+  return all.filter((u) => u.id === user.id || keep.includes(u.id) || u.areaIds.some((a) => user.areaIds.includes(a)));
+}
+
+/** Áreas cuyo equipo completo puede agregar de un clic */
+export function teamAreasFor<T extends { id: string }>(user: SessionUser, areas: T[]) {
+  return user.isDirectiva || can(user, "manage_all_tasks") ? areas : areas.filter((a) => user.areaIds.includes(a.id));
+}
 
 export type CalendarWithLevel = {
   id: string;

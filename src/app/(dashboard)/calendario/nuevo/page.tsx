@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth/session";
 import { atLeast } from "@/lib/auth/permissions";
-import { getActiveAreas, getActiveUsers, getCalendarsForUser } from "@/lib/queries/common";
+import { getActiveAreas, getActiveUsers, getCalendarsForUser, teamAreasFor, teamFor } from "@/lib/queries/common";
 import { isValidKey, todayKey } from "@/lib/dates";
 import { EventForm } from "@/components/calendar/event-form";
 import { PageHeader } from "@/components/ui";
@@ -33,7 +33,8 @@ export default async function NewEventPage({
         cancelHref="/calendario"
         calendars={editable}
         areas={areas}
-        users={users}
+        users={teamFor(user, users, [])}
+        teams={teamAreasFor(user, areas)}
         values={{
           title: "",
           description: "",

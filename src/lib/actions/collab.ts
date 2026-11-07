@@ -100,7 +100,11 @@ export async function createRequest(_prev: ActionState, fd: FormData): Promise<A
       .returning({ id: requests.id });
     id = r.id;
 
-    const recipients = toRole ? await usersWithRole([toRole]) : await leadsOf(toAreaId!);
+    // Destinatarios + líderes/sublíderes del área que la envía (para que estén al tanto)
+    const recipients = [
+      ...(toRole ? await usersWithRole([toRole]) : await leadsOf(toAreaId!)),
+      ...(data.fromAreaId ? await leadsOf(data.fromAreaId) : []),
+    ];
     await notify(
       recipients,
       {
@@ -170,7 +174,12 @@ export async function updateRequest(_prev: ActionState, fd: FormData): Promise<A
       await db.update(requests).set({ updatedAt: new Date() }).where(eq(requests.id, id));
     }
 
-    const interested = [r.createdBy, ...(r.toAreaId ? await leadsOf(r.toAreaId) : []), ...(r.toRole ? await usersWithRole([r.toRole]) : [])];
+    const interested = [
+      r.createdBy,
+      ...(r.toAreaId ? await leadsOf(r.toAreaId) : []),
+      ...(r.fromAreaId ? await leadsOf(r.fromAreaId) : []),
+      ...(r.toRole ? await usersWithRole([r.toRole]) : []),
+    ];
     await notify(
       interested,
       {
@@ -195,6 +204,25 @@ export async function updateRequest(_prev: ActionState, fd: FormData): Promise<A
   } catch (e) {
     return { error: errorMessage(e, "No se pudo actualizar la solicitud.") };
   }
+}
+
+/** Solo el admin puede eliminar solicitudes (con su seguimiento y adjuntos) */
+export async function deleteRequest(id: string): Promise<ActionState> {
+  try {
+    const user = await actionUser();
+    assert(user.isAdmin, "Solo el administrador puede eliminar solicitudes.");
+    const reqId = uuid.parse(id);
+    const [r] = await db.select({ title: requests.title }).from(requests).where(eq(requests.id, reqId)).limit(1);
+    if (!r) return { error: "La solicitud ya no existe." };
+    await db.delete(attachments).where(and(eq(attachments.entityType, "request"), eq(attachments.entityId, reqId)));
+    await db.delete(notifications).where(eq(notifications.link, `/solicitudes/${reqId}`));
+    await db.delete(requests).where(eq(requests.id, reqId));
+    await logActivity({ userId: user.id, action: "deleted", entityType: "request", entityId: reqId, summary: `eliminó la solicitud “${r.title}”` });
+  } catch (e) {
+    return { error: errorMessage(e, "No se pudo eliminar la solicitud.") };
+  }
+  revalidatePath("/solicitudes");
+  redirect("/solicitudes");
 }
 
 /* ───────────── Comunicados ───────────── */

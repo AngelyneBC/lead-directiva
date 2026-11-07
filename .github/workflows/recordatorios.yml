@@ -1,0 +1,27 @@
+# Llama cada 15 minutos a /api/cron/reminders para generar y enviar por correo
+# los recordatorios (eventos, tareas, solicitudes). Vercel gratis solo permite 1 vez al día.
+#
+# Configurar en GitHub → Settings → Secrets and variables → Actions → New repository secret:
+#   APP_URL      → https://tu-dominio.vercel.app   (sin / al final)
+#   CRON_SECRET  → el mismo valor que CRON_SECRET en Vercel
+name: Recordatorios
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Generar y enviar recordatorios
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "Faltan los secretos APP_URL o CRON_SECRET"; exit 1
+          fi
+          curl --fail-with-body -sS -m 240 -H "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/cron/reminders"

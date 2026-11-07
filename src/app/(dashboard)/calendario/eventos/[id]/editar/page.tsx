@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth/session";
 import { atLeast } from "@/lib/auth/permissions";
-import { getActiveAreas, getActiveUsers, getCalendarsForUser } from "@/lib/queries/common";
+import { getActiveAreas, getActiveUsers, getCalendarsForUser, teamAreasFor, teamFor } from "@/lib/queries/common";
 import { getEventDetail } from "@/lib/queries/events";
 import { dayKey, toLocalInput } from "@/lib/dates";
 import { EventForm } from "@/components/calendar/event-form";
@@ -26,7 +26,8 @@ export default async function EditEventPage({ params }: { params: Promise<{ id: 
         cancelHref={`/calendario/eventos/${id}`}
         calendars={editable}
         areas={areas}
-        users={users}
+        users={teamFor(user, users, [...ev.responsibles, ...ev.participants].map((p) => p.userId))}
+        teams={teamAreasFor(user, areas)}
         values={{
           id,
           title: ev.title,
@@ -43,6 +44,8 @@ export default async function EditEventPage({ params }: { params: Promise<{ id: 
           responsibles: ev.responsibles.map((p) => p.userId),
           participants: ev.participants.map((p) => p.userId),
           reminders: ev.reminders,
+          seriesId: ev.seriesId,
+          recurrence: ev.recurrence,
         }}
       />
     </div>

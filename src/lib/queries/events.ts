@@ -142,6 +142,8 @@ export async function getEventDetail(user: SessionUser, id: string) {
     createdBy: row.createdBy,
     createdByName: creator[0]?.fullName ?? null,
     updatedAt: row.updatedAt,
+    seriesId: row.seriesId,
+    recurrence: row.recurrence,
     responsibles: people.filter((p) => p.role === "responsible"),
     participants: people.filter((p) => p.role !== "responsible"),
     reminders: reminders.map((r) => r.minutesBefore),

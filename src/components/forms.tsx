@@ -90,6 +90,8 @@ export function UserPicker({
   defaultValue = [],
   placeholder = "Agregar personas…",
   areaFilterIds,
+  teams = [],
+  onChange,
 }: {
   users: PickerUser[];
   name: string;
@@ -97,8 +99,17 @@ export function UserPicker({
   placeholder?: string;
   /** Si se indica, ofrece un atajo para agregar a todos los de esas áreas */
   areaFilterIds?: string[];
+  /** Atajos "Todo el equipo de X", uno por área */
+  teams?: { id: string; name: string }[];
+  /** Avisa cuando cambia la selección */
+  onChange?: (ids: string[]) => void;
 }) {
   const [selected, setSelected] = useState<string[]>(defaultValue);
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  useEffect(() => {
+    onChangeRef.current?.(selected);
+  }, [selected]);
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -116,6 +127,9 @@ export function UserPicker({
   const options = users.filter(
     (u) => !selected.includes(u.id) && (!q || norm(u.fullName + " " + u.email).includes(norm(q)))
   );
+  const teamButtons = teams
+    .map((t) => ({ ...t, ids: users.filter((u) => u.areaIds?.includes(t.id) && !selected.includes(u.id)).map((u) => u.id) }))
+    .filter((t) => t.ids.length > 0);
   const areaMembers = areaFilterIds?.length
     ? users.filter((u) => u.areaIds?.some((a) => areaFilterIds.includes(a)) && !selected.includes(u.id))
     : [];
@@ -173,7 +187,19 @@ export function UserPicker({
       </div>
       {open && (
         <div className="absolute z-30 mt-1 max-h-64 w-full overflow-y-auto rounded-lg border border-zinc-200 bg-white p-1 shadow-lg">
-          {areaMembers.length > 0 && !q && (
+          {!q &&
+            teamButtons.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setSelected((s) => [...s, ...t.ids])}
+                className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm font-medium text-brand-700 hover:bg-brand-50"
+              >
+                + Todo el equipo de {t.name} ({t.ids.length})
+              </button>
+            ))}
+          {!q && teamButtons.length > 0 && <div className="my-1 border-t border-zinc-100" />}
+          {areaMembers.length > 0 && !q && teamButtons.length === 0 && (
             <button
               type="button"
               onClick={() => setSelected((s) => [...s, ...areaMembers.map((u) => u.id)])}

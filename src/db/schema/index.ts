@@ -5,6 +5,7 @@ export * from "./enums";
 export * from "./users";
 export * from "./areas";
 export * from "./cycles";
+export * from "./subareas";
 
 // Seguimiento (Excel)
 export * from "./seguimiento";

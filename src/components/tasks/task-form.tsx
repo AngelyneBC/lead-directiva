@@ -25,11 +25,13 @@ export function TaskForm({
   values,
   areas,
   users,
+  teams = [],
   cancelHref,
 }: {
   values: TaskFormValues;
   areas: { id: string; name: string }[];
   users: PickerUser[];
+  teams?: { id: string; name: string }[];
   cancelHref: string;
 }) {
   const [state, action] = useActionState(saveTask, undefined);
@@ -49,7 +51,7 @@ export function TaskForm({
         </div>
         <div>
           <p className="label">Asignar a</p>
-          <UserPicker users={users} name="assignees" defaultValue={values.assignees} placeholder="Buscar personas…" />
+          <UserPicker users={users} name="assignees" defaultValue={values.assignees} placeholder="Buscar personas de tu equipo…" teams={teams} />
         </div>
       </div>
 

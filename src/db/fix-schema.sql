@@ -23,6 +23,33 @@ ALTER TYPE event_visibility ADD VALUE IF NOT EXISTS 'lideres';
 -- Correo de notificaciones: marca de envío
 ALTER TABLE notifications ADD COLUMN IF NOT EXISTS emailed_at timestamptz;
 
+-- Eventos repetidos
+ALTER TABLE events ADD COLUMN IF NOT EXISTS series_id  uuid;
+ALTER TABLE events ADD COLUMN IF NOT EXISTS recurrence text;
+CREATE INDEX IF NOT EXISTS events_series_idx ON events (series_id);
+
+-- Subáreas de cada área y sus integrantes
+CREATE TABLE IF NOT EXISTS subareas (
+  id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  area_id          uuid NOT NULL REFERENCES areas(id) ON DELETE CASCADE,
+  name             text NOT NULL,
+  purpose          text,
+  responsibilities text,
+  deliverable      text,
+  slots            integer,
+  sort_order       integer NOT NULL DEFAULT 0,
+  created_by       uuid REFERENCES users(id),
+  created_at       timestamptz NOT NULL DEFAULT now(),
+  updated_at       timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS subareas_area_idx ON subareas (area_id);
+CREATE TABLE IF NOT EXISTS subarea_members (
+  subarea_id uuid NOT NULL REFERENCES subareas(id) ON DELETE CASCADE,
+  user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  is_lead    boolean NOT NULL DEFAULT false,
+  PRIMARY KEY (subarea_id, user_id)
+);
+
 -- 2. Columnas que faltan en tablas existentes -------------------------------
 ALTER TABLE tasks              ADD COLUMN IF NOT EXISTS is_private    boolean NOT NULL DEFAULT false;
 ALTER TABLE events             ADD COLUMN IF NOT EXISTS updated_by    uuid REFERENCES users(id);

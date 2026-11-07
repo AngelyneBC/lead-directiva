@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Bell, CalendarDays, Clock, Lock, MapPin, Pencil, Trash2, Users } from "lucide-react";
+import { ArrowLeft, Bell, CalendarDays, Clock, Lock, MapPin, Pencil, Repeat, Trash2, Users } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
 import { getEventDetail } from "@/lib/queries/events";
 import { getAttachments } from "@/lib/queries/tasks";
@@ -8,6 +8,7 @@ import { eventAccess } from "@/lib/services/access";
 import { deleteEvent } from "@/lib/actions/events";
 import { dayKey, formatDateLong, formatDateTime, formatKey, formatTime } from "@/lib/dates";
 import { ATTENDANCE, reminderLabel, VISIBILITY } from "@/lib/labels";
+import { RECURRENCE, type Recurrence } from "@/lib/recurrence";
 import { ActionButton, Attachments } from "@/components/forms";
 import { AttendanceSelect } from "@/components/calendar/attendance-select";
 import { Avatar, Badge, ButtonLink, Card, CardHeader } from "@/components/ui";
@@ -60,13 +61,39 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
             <ButtonLink href={`/calendario/eventos/${id}/editar`} variant="secondary">
               <Pencil className="size-4" /> Editar
             </ButtonLink>
-            <ActionButton
-              action={deleteEvent.bind(null, id)}
-              confirm="¿Eliminar este evento? Se avisará a los participantes."
-              className="rounded-lg border border-red-200 bg-white px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50"
-            >
-              <Trash2 className="size-4" /> Eliminar
-            </ActionButton>
+            {ev.seriesId ? (
+              <details className="relative">
+                <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50">
+                  <Trash2 className="size-4" /> Eliminar
+                </summary>
+                <div className="absolute right-0 z-20 mt-1 w-56 space-y-0.5 rounded-lg border border-zinc-200 bg-white p-1 shadow-lg">
+                  {(
+                    [
+                      ["this", "Solo este evento"],
+                      ["future", "Este y los siguientes"],
+                      ["all", "Todas las fechas"],
+                    ] as const
+                  ).map(([scope, label]) => (
+                    <ActionButton
+                      key={scope}
+                      action={deleteEvent.bind(null, id, scope)}
+                      confirm={`¿Eliminar: ${label.toLowerCase()}? Se avisará a los participantes.`}
+                      className="w-full rounded-md px-2.5 py-1.5 text-left text-sm text-zinc-700 hover:bg-red-50 hover:text-red-700"
+                    >
+                      {label}
+                    </ActionButton>
+                  ))}
+                </div>
+              </details>
+            ) : (
+              <ActionButton
+                action={deleteEvent.bind(null, id)}
+                confirm="¿Eliminar este evento? Se avisará a los participantes."
+                className="rounded-lg border border-red-200 bg-white px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50"
+              >
+                <Trash2 className="size-4" /> Eliminar
+              </ActionButton>
+            )}
           </div>
         )}
       </div>
@@ -78,6 +105,17 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
               <Clock className="mt-0.5 size-4 shrink-0 text-zinc-400" />
               <span className="capitalize">{when}</span>
             </div>
+            {ev.seriesId && (
+              <div className="flex items-start gap-3 text-sm">
+                <Repeat className="mt-0.5 size-4 shrink-0 text-zinc-400" />
+                <span>
+                  Se repite
+                  {ev.recurrence && ev.recurrence in RECURRENCE
+                    ? `: ${RECURRENCE[ev.recurrence as Recurrence].toLowerCase()}`
+                    : ""}
+                </span>
+              </div>
+            )}
             {ev.location && (
               <div className="flex items-start gap-3 text-sm">
                 <MapPin className="mt-0.5 size-4 shrink-0 text-zinc-400" />

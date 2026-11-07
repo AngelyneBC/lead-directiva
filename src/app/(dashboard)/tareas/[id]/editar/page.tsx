@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth/session";
 import { can } from "@/lib/auth/permissions";
-import { getActiveAreas, getActiveUsers } from "@/lib/queries/common";
+import { getActiveAreas, getActiveUsers, teamAreasFor, teamFor } from "@/lib/queries/common";
 import { getTaskDetail } from "@/lib/queries/tasks";
 import { TaskForm } from "@/components/tasks/task-form";
 import { PageHeader } from "@/components/ui";
@@ -25,7 +25,8 @@ export default async function EditTaskPage({ params }: { params: Promise<{ id: s
       <TaskForm
         cancelHref={`/tareas/${id}`}
         areas={allowed}
-        users={users}
+        users={teamFor(user, users, task.assignees.map((a) => a.id))}
+        teams={teamAreasFor(user, areas)}
         values={{
           id,
           parentTaskId: task.parentTaskId ?? undefined,

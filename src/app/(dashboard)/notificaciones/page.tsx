@@ -1,4 +1,4 @@
-import { AlarmClock, Bell, CalendarDays, CheckSquare, Inbox, Megaphone, MessageSquare } from "lucide-react";
+import { AlarmClock, Bell, BookOpen, CalendarDays, CheckSquare, Inbox, Megaphone, MessageSquare, Users } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
 import { getNotifications } from "@/lib/queries/collab";
 import { markNotificationsRead, openNotification } from "@/lib/actions/collab";
@@ -20,6 +20,8 @@ const ICON: Record<string, typeof Bell> = {
   event_updated: CalendarDays,
   reminder: AlarmClock,
   request: Inbox,
+  bitacora: BookOpen,
+  subarea: Users,
 };
 
 export default async function NotificationsPage() {
