@@ -4,7 +4,7 @@ import { db } from "@/db";
 import { calendars, eventAreas, eventParticipants, events, requests } from "@/db/schema";
 import { requireCapability } from "@/lib/auth/session";
 import { canSeeMonthlyReport } from "@/lib/auth/permissions";
-import { periodOfDay, reportFileName, reportLink, shiftPeriod } from "@/lib/reports/monthly";
+import { periodOfDay, reportLink, shiftPeriod } from "@/lib/reports/monthly";
 import { getActiveAreas } from "@/lib/queries/common";
 import { getAreaStats } from "@/lib/queries/areas";
 import { addDays, startOfDay, todayKey } from "@/lib/dates";
@@ -256,7 +256,8 @@ function MonthlyReports({ today }: { today: string }) {
             </span>
             <a
               href={reportLink(p)}
-              download={reportFileName(p)}
+              target="_blank"
+              rel="noopener"
               className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-medium shadow-xs hover:bg-zinc-50"
             >
               <Download className="size-3.5" />

@@ -29,8 +29,21 @@ export async function GET(_req: Request, { params }: { params: Promise<{ periodo
   const period = periodFromKey(periodo.replace(/\.pdf$/i, ""));
   if (!period || period.startKey > todayKey()) return new Response("Periodo no válido", { status: 404 });
 
-  const [report, logo] = await Promise.all([getMonthlyReport(period), loadLogo()]);
-  const pdf = await renderToBuffer(<MonthlyReportPdf r={report} logo={logo} />);
+  let pdf: Buffer;
+  try {
+    const [report, logo] = await Promise.all([getMonthlyReport(period), loadLogo()]);
+    pdf = await renderToBuffer(<MonthlyReportPdf r={report} logo={logo} />);
+  } catch (e) {
+    console.error("bitácora mensual PDF", e);
+    return new Response(
+      `No se pudo generar la bitácora de ${period.label}. Intenta de nuevo en unos minutos.
+
+Detalle: ${
+        e instanceof Error ? e.message : String(e)
+      }`,
+      { status: 500, headers: { "Content-Type": "text/plain; charset=utf-8" } }
+    );
+  }
 
   return new Response(new Uint8Array(pdf), {
     headers: {
