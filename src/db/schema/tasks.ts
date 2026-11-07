@@ -15,6 +15,7 @@ import { areas } from "./areas";
 import { users } from "./users";
 import { events } from "./calendars";
 import { bitacoraEntries } from "./seguimiento";
+import { subareas } from "./subareas";
 
 export const tasks = pgTable(
   "tasks",
@@ -26,6 +27,8 @@ export const tasks = pgTable(
     priority: taskPriorityEnum("priority").notNull().default("media"),
     dueDate: date("due_date"),
     areaId: uuid("area_id").references(() => areas.id),
+    /** Subárea del área (opcional) */
+    subareaId: uuid("subarea_id").references(() => subareas.id, { onDelete: "set null" }),
     parentTaskId: uuid("parent_task_id"),
     /** Tarea privada: solo la ven quien la creó, sus asignados y la directiva */
     isPrivate: boolean("is_private").notNull().default(false),

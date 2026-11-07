@@ -33,6 +33,7 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
         <div className="min-w-0">
           <div className="mb-2 flex flex-wrap items-center gap-2">
             {t.areaName && <Badge color={t.areaColor ?? undefined}>{t.areaName}</Badge>}
+            {t.subareaName && <Badge>Subárea · {t.subareaName}</Badge>}
             {t.parent && <Badge>Subtarea</Badge>}
             {t.isPrivate && (
               <Badge>

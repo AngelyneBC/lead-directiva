@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, CalendarDays, CheckSquare, Plus } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
-import { canManageSubareas, ROLE_LABELS } from "@/lib/auth/permissions";
+import { canCreateTaskIn, canManageSubareas, ROLE_LABELS } from "@/lib/auth/permissions";
 import { getActiveAreas, getCalendarsForUser } from "@/lib/queries/common";
 import { getAreaMembers } from "@/lib/queries/areas";
 import { getUpcomingEvents } from "@/lib/queries/events";
@@ -77,6 +77,7 @@ export default async function AreaPage({ params }: { params: Promise<{ slug: str
             subareas={subs}
             members={pickerMembers}
             canManage={canManageSubareas(user, area.id)}
+            canTask={canCreateTaskIn(user, area.id)}
           />
         </div>
       </Card>

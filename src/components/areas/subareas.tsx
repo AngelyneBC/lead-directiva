@@ -1,9 +1,15 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, useEffect, useState } from "react";
 import { Pencil, Plus, Star, Trash2 } from "lucide-react";
 import { deleteSubarea, saveSubarea } from "@/lib/actions/subareas";
-import { ActionButton, SubmitButton, UserPicker, type PickerUser } from "@/components/forms";
+import {
+  ActionButton,
+  SubmitButton,
+  UserPicker,
+  type PickerUser,
+} from "@/components/forms";
 import { Avatar, FormError } from "@/components/ui";
 import type { SubareaItem } from "@/lib/queries/subareas";
 
@@ -13,12 +19,22 @@ type Props = {
   /** Integrantes del área (para asignar) */
   members: PickerUser[];
   canManage: boolean;
+  /** Puede crear tareas en el área */
+  canTask?: boolean;
 };
 
-export function Subareas({ areaId, subareas, members, canManage }: Props) {
+export function Subareas({
+  areaId,
+  subareas,
+  members,
+  canManage,
+  canTask = false,
+}: Props) {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
-  const assigned = new Set(subareas.flatMap((s) => s.members.map((m) => m.userId)));
+  const assigned = new Set(
+    subareas.flatMap((s) => s.members.map((m) => m.userId)),
+  );
   const unassigned = members.filter((m) => !assigned.has(m.id));
 
   return (
@@ -36,12 +52,23 @@ export function Subareas({ areaId, subareas, members, canManage }: Props) {
             <tbody className="divide-y divide-zinc-100">
               {subareas.map((s) => (
                 <tr key={s.id}>
-                  <td className="px-3 py-2 font-medium text-zinc-800">{s.name}</td>
-                  <td className="px-3 py-2 text-zinc-600">
-                    {s.members.map((m) => m.fullName.split(" ")[0]).join(", ") || "—"}
-                    {s.open > 0 && <span className="text-zinc-400"> y {s.open} por asignar</span>}
+                  <td className="px-3 py-2 font-medium text-zinc-800">
+                    {s.name}
                   </td>
-                  <td className="px-3 py-2 text-right text-zinc-700">{Math.max(s.slots ?? 0, s.members.length)}</td>
+                  <td className="px-3 py-2 text-zinc-600">
+                    {s.members
+                      .map((m) => m.fullName.split(" ")[0])
+                      .join(", ") || "—"}
+                    {s.open > 0 && (
+                      <span className="text-zinc-400">
+                        {" "}
+                        y {s.open} por asignar
+                      </span>
+                    )}
+                  </td>
+                  <td className="px-3 py-2 text-right text-zinc-700">
+                    {Math.max(s.slots ?? 0, s.members.length)}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -51,7 +78,13 @@ export function Subareas({ areaId, subareas, members, canManage }: Props) {
 
       {subareas.map((s, i) =>
         editing === s.id ? (
-          <SubareaForm key={s.id} areaId={areaId} members={members} sub={s} onDone={() => setEditing(null)} />
+          <SubareaForm
+            key={s.id}
+            areaId={areaId}
+            members={members}
+            sub={s}
+            onDone={() => setEditing(null)}
+          />
         ) : (
           <article key={s.id} className="rounded-lg border border-zinc-200 p-4">
             <div className="flex items-start justify-between gap-3">
@@ -59,43 +92,74 @@ export function Subareas({ areaId, subareas, members, canManage }: Props) {
                 <h3 className="font-semibold text-zinc-900">
                   {i + 1}. {s.name}
                   {s.members.find((m) => m.isLead) && (
-                    <span className="font-normal text-zinc-500"> ({s.members.find((m) => m.isLead)!.fullName.split(" ")[0]})</span>
+                    <span className="font-normal text-zinc-500">
+                      {" "}
+                      ({s.members.find((m) => m.isLead)!.fullName.split(" ")[0]}
+                      )
+                    </span>
                   )}
                 </h3>
-                {s.purpose && <p className="mt-0.5 text-sm text-zinc-500 italic">{s.purpose}</p>}
+                {s.purpose && (
+                  <p className="mt-0.5 text-sm text-zinc-500 italic">
+                    {s.purpose}
+                  </p>
+                )}
               </div>
-              {canManage && (
+              {(canManage || canTask) && (
                 <div className="flex shrink-0 items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setEditing(s.id)}
-                    className="rounded-md p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
-                    title="Editar subárea"
-                  >
-                    <Pencil className="size-4" />
-                  </button>
-                  <ActionButton
-                    action={deleteSubarea.bind(null, s.id)}
-                    confirm={`¿Eliminar la subárea “${s.name}”? Las integrantes siguen en el área.`}
-                    className="rounded-md p-1.5 text-zinc-400 hover:bg-red-50 hover:text-red-600"
-                    title="Eliminar subárea"
-                  >
-                    <Trash2 className="size-4" />
-                  </ActionButton>
+                  {canTask && (
+                    <Link
+                      href={`/tareas/nueva?subarea=${s.id}`}
+                      className="inline-flex items-center gap-1 rounded-md border border-zinc-200 px-2 py-1 text-xs font-medium text-zinc-700 hover:border-brand-300 hover:text-brand-700"
+                    >
+                      <Plus className="size-3.5" /> Tarea
+                    </Link>
+                  )}
+                  {canManage && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setEditing(s.id)}
+                        className="rounded-md p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
+                        title="Editar subárea"
+                      >
+                        <Pencil className="size-4" />
+                      </button>
+                      <ActionButton
+                        action={deleteSubarea.bind(null, s.id)}
+                        confirm={`¿Eliminar la subárea “${s.name}”? Las integrantes siguen en el área.`}
+                        className="rounded-md p-1.5 text-zinc-400 hover:bg-red-50 hover:text-red-600"
+                        title="Eliminar subárea"
+                      >
+                        <Trash2 className="size-4" />
+                      </ActionButton>
+                    </>
+                  )}
                 </div>
               )}
             </div>
 
             <div className="mt-3 flex flex-wrap gap-1.5">
               {s.members.map((m) => (
-                <span key={m.userId} className="inline-flex items-center gap-1.5 rounded-full bg-zinc-100 py-0.5 pr-2.5 pl-0.5 text-xs text-zinc-700">
+                <span
+                  key={m.userId}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-zinc-100 py-0.5 pr-2.5 pl-0.5 text-xs text-zinc-700"
+                >
                   <Avatar name={m.fullName} src={m.avatarUrl} size={20} />
                   {m.fullName}
-                  {m.isLead && <Star className="size-3 fill-amber-400 text-amber-400" aria-label="Encargada" />}
+                  {m.isLead && (
+                    <Star
+                      className="size-3 fill-amber-400 text-amber-400"
+                      aria-label="Encargada"
+                    />
+                  )}
                 </span>
               ))}
               {Array.from({ length: s.open }).map((_, k) => (
-                <span key={k} className="rounded-full border border-dashed border-zinc-300 px-2.5 py-0.5 text-xs text-zinc-400">
+                <span
+                  key={k}
+                  className="rounded-full border border-dashed border-zinc-300 px-2.5 py-0.5 text-xs text-zinc-400"
+                >
                   Por asignar
                 </span>
               ))}
@@ -114,11 +178,12 @@ export function Subareas({ areaId, subareas, members, canManage }: Props) {
             )}
             {s.deliverable && (
               <p className="mt-3 text-sm text-zinc-700">
-                <span className="font-semibold">Entregable.</span> {s.deliverable}
+                <span className="font-semibold">Entregable.</span>{" "}
+                {s.deliverable}
               </p>
             )}
           </article>
-        )
+        ),
       )}
 
       {subareas.length === 0 && !adding && (
@@ -137,7 +202,11 @@ export function Subareas({ areaId, subareas, members, canManage }: Props) {
 
       {canManage &&
         (adding ? (
-          <SubareaForm areaId={areaId} members={members} onDone={() => setAdding(false)} />
+          <SubareaForm
+            areaId={areaId}
+            members={members}
+            onDone={() => setAdding(false)}
+          />
         ) : (
           <button
             type="button"
@@ -163,28 +232,52 @@ function SubareaForm({
   onDone: () => void;
 }) {
   const [state, action] = useActionState(saveSubarea, undefined);
-  const [selected, setSelected] = useState<string[]>(sub?.members.map((m) => m.userId) ?? []);
+  const [selected, setSelected] = useState<string[]>(
+    sub?.members.map((m) => m.userId) ?? [],
+  );
   useEffect(() => {
     if (state?.ok) onDone();
   }, [state, onDone]);
 
   return (
-    <form action={action} className="space-y-4 rounded-lg border border-brand-200 bg-brand-50/30 p-4">
+    <form
+      action={action}
+      className="space-y-4 rounded-lg border border-brand-200 bg-brand-50/30 p-4"
+    >
       <input type="hidden" name="areaId" value={areaId} />
       {sub && <input type="hidden" name="id" value={sub.id} />}
       <div className="grid gap-4 sm:grid-cols-[1fr_120px]">
         <div>
           <label className="label">Nombre de la subárea</label>
-          <input name="name" required defaultValue={sub?.name} className="field" placeholder="Ej. Alianzas y Speakers" />
+          <input
+            name="name"
+            required
+            defaultValue={sub?.name}
+            className="field"
+            placeholder="Ej. Alianzas y Speakers"
+          />
         </div>
         <div>
           <label className="label">Cupos</label>
-          <input name="slots" type="number" min={0} max={100} defaultValue={sub?.slots ?? ""} className="field" placeholder="Ej. 2" />
+          <input
+            name="slots"
+            type="number"
+            min={0}
+            max={100}
+            defaultValue={sub?.slots ?? ""}
+            className="field"
+            placeholder="Ej. 2"
+          />
         </div>
       </div>
       <div>
         <label className="label">Propósito</label>
-        <input name="purpose" defaultValue={sub?.purpose ?? ""} className="field" placeholder="Ej. Puente entre la comunidad y el entorno profesional" />
+        <input
+          name="purpose"
+          defaultValue={sub?.purpose ?? ""}
+          className="field"
+          placeholder="Ej. Puente entre la comunidad y el entorno profesional"
+        />
       </div>
       <div>
         <label className="label">Integrantes</label>
@@ -198,7 +291,11 @@ function SubareaForm({
       </div>
       <div>
         <label className="label">Encargada</label>
-        <select name="lead" defaultValue={sub?.members.find((m) => m.isLead)?.userId ?? ""} className="field">
+        <select
+          name="lead"
+          defaultValue={sub?.members.find((m) => m.isLead)?.userId ?? ""}
+          className="field"
+        >
           <option value="">Sin encargada</option>
           {members
             .filter((m) => selected.includes(m.id))
@@ -216,7 +313,9 @@ function SubareaForm({
           rows={4}
           defaultValue={sub?.responsibilities ?? ""}
           className="field"
-          placeholder={"Busca, invita y confirma ponentes\nEnvía invitación formal y hace seguimiento"}
+          placeholder={
+            "Busca, invita y confirma ponentes\nEnvía invitación formal y hace seguimiento"
+          }
         />
       </div>
       <div>
@@ -230,7 +329,11 @@ function SubareaForm({
       </div>
       <FormError message={state?.error} />
       <div className="flex justify-end gap-2">
-        <button type="button" onClick={onDone} className="rounded-lg px-3 py-2 text-sm font-medium text-zinc-600 hover:bg-zinc-100">
+        <button
+          type="button"
+          onClick={onDone}
+          className="rounded-lg px-3 py-2 text-sm font-medium text-zinc-600 hover:bg-zinc-100"
+        >
           Cancelar
         </button>
         <SubmitButton>{sub ? "Guardar cambios" : "Crear subárea"}</SubmitButton>

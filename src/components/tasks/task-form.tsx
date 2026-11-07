@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { saveTask } from "@/lib/actions/tasks";
 import { SubmitButton, UserPicker, type PickerUser } from "@/components/forms";
 import { FormError } from "@/components/ui";
 import { TASK_PRIORITY, TASK_STATUS } from "@/lib/labels";
 import type { TaskPriority, TaskStatus } from "@/types";
+import type { SubareaOption } from "@/lib/queries/subareas";
 
 export type TaskFormValues = {
   id?: string;
@@ -14,6 +15,7 @@ export type TaskFormValues = {
   title: string;
   description: string;
   areaId: string;
+  subareaId?: string;
   status: TaskStatus;
   priority: TaskPriority;
   dueDate: string;
@@ -26,15 +28,31 @@ export function TaskForm({
   areas,
   users,
   teams = [],
+  subareas = [],
   cancelHref,
 }: {
   values: TaskFormValues;
   areas: { id: string; name: string }[];
   users: PickerUser[];
   teams?: { id: string; name: string }[];
+  subareas?: SubareaOption[];
   cancelHref: string;
 }) {
   const [state, action] = useActionState(saveTask, undefined);
+  const [areaId, setAreaId] = useState(values.areaId);
+  const [subareaId, setSubareaId] = useState(values.subareaId ?? "");
+  const [assignees, setAssignees] = useState<string[]>(values.assignees);
+  const [pickerKey, setPickerKey] = useState(0);
+  const areaSubs = subareas.filter((s) => s.areaId === areaId);
+  const sub = areaSubs.find((s) => s.id === subareaId);
+  const pending = sub ? sub.memberIds.filter((id) => !assignees.includes(id) && users.some((u) => u.id === id)) : [];
+
+  // Agrega personas a "Asignar a" (se vuelve a montar el selector con la nueva selección)
+  const addPeople = (ids: string[]) => {
+    const next = [...new Set([...assignees, ...ids.filter((id) => users.some((u) => u.id === id))])];
+    setAssignees(next);
+    setPickerKey((k) => k + 1);
+  };
   return (
     <form action={action} className="space-y-6">
       {values.id && <input type="hidden" name="id" value={values.id} />}
@@ -49,26 +67,79 @@ export function TaskForm({
           <label className="label" htmlFor="description">Descripción</label>
           <textarea id="description" name="description" rows={4} defaultValue={values.description} className="field" placeholder="Detalles, enlaces, criterios de terminado…" />
         </div>
+        {!values.parentTaskId && (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="label" htmlFor="areaId">Área</label>
+              <select
+                id="areaId"
+                name="areaId"
+                value={areaId}
+                onChange={(e) => {
+                  setAreaId(e.target.value);
+                  setSubareaId("");
+                }}
+                className="field"
+              >
+                <option value="">Sin área (personal / general)</option>
+                {areas.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="label" htmlFor="subareaId">Subárea</label>
+              <select
+                id="subareaId"
+                name="subareaId"
+                value={subareaId}
+                disabled={areaSubs.length === 0}
+                onChange={(e) => {
+                  setSubareaId(e.target.value);
+                  const s = areaSubs.find((x) => x.id === e.target.value);
+                  if (s) addPeople(s.memberIds);
+                }}
+                className="field disabled:bg-zinc-50 disabled:text-zinc-400"
+              >
+                <option value="">{areaSubs.length ? "Toda el área" : "El área no tiene subáreas"}</option>
+                {areaSubs.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        )}
         <div>
-          <p className="label">Asignar a</p>
-          <UserPicker users={users} name="assignees" defaultValue={values.assignees} placeholder="Buscar personas de tu equipo…" teams={teams} />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="label">Asignar a</p>
+            {sub && pending.length > 0 && (
+              <button
+                type="button"
+                onClick={() => addPeople(sub.memberIds)}
+                className="mb-1.5 text-xs font-medium text-brand-700 hover:underline"
+              >
+                + Agregar a toda la subárea {sub.name} ({pending.length})
+              </button>
+            )}
+          </div>
+          <UserPicker
+            key={pickerKey}
+            users={users}
+            name="assignees"
+            defaultValue={assignees}
+            placeholder="Buscar personas de tu equipo…"
+            teams={teams}
+            onChange={setAssignees}
+          />
+          {sub && <p className="mt-1 text-xs text-zinc-500">Al elegir una subárea se agregan sus integrantes. Puedes quitar a quien no corresponda.</p>}
         </div>
       </div>
 
       <div className="card grid gap-5 p-5 sm:grid-cols-2 sm:p-6">
-        {!values.parentTaskId && (
-          <div>
-            <label className="label" htmlFor="areaId">Área</label>
-            <select id="areaId" name="areaId" defaultValue={values.areaId} className="field">
-              <option value="">Sin área (personal / general)</option>
-              {areas.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
         <div>
           <label className="label" htmlFor="dueDate">Fecha límite</label>
           <input id="dueDate" type="date" name="dueDate" defaultValue={values.dueDate} className="field" />

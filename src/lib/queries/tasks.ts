@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
-import { activityLog, areas, attachments, taskAssignees, taskComments, tasks, users } from "@/db/schema";
+import { activityLog, areas, attachments, subareas, taskAssignees, taskComments, tasks, users } from "@/db/schema";
 import { canManageTask, canViewTask, canWorkOnTask, type SessionUser } from "@/lib/auth/permissions";
 import type { TaskPriority, TaskStatus } from "@/types";
 
@@ -14,6 +14,8 @@ export type TaskListItem = {
   areaId: string | null;
   areaName: string | null;
   areaColor: string | null;
+  subareaId: string | null;
+  subareaName: string | null;
   createdBy: string | null;
   assignees: { id: string; fullName: string; avatarUrl: string | null }[];
   subtaskTotal: number;
@@ -30,6 +32,8 @@ export type TaskFilters = {
   q?: string;
   includeClosed?: boolean;
   parentId?: string | null;
+  /** Solo tareas de estas subáreas */
+  subareaIds?: string[];
   limit?: number;
 };
 
@@ -40,6 +44,10 @@ export async function getTasks(user: SessionUser, f: TaskFilters = {}): Promise<
   if (f.parentId === undefined || f.parentId === null) where.push(isNull(tasks.parentTaskId));
   else where.push(eq(tasks.parentTaskId, f.parentId));
   if (f.areaId) where.push(eq(tasks.areaId, f.areaId));
+  if (f.subareaIds) {
+    if (f.subareaIds.length === 0) return [];
+    where.push(inArray(tasks.subareaId, f.subareaIds));
+  }
   if (f.status) where.push(eq(tasks.status, f.status));
   else if (!f.includeClosed) where.push(sql`${tasks.status} not in ('completado','cancelado')`);
   if (f.priority) where.push(eq(tasks.priority, f.priority));
@@ -63,10 +71,13 @@ export async function getTasks(user: SessionUser, f: TaskFilters = {}): Promise<
       areaId: tasks.areaId,
       areaName: areas.name,
       areaColor: areas.color,
+      subareaId: tasks.subareaId,
+      subareaName: subareas.name,
       createdBy: tasks.createdBy,
     })
     .from(tasks)
     .leftJoin(areas, eq(areas.id, tasks.areaId))
+    .leftJoin(subareas, eq(subareas.id, tasks.subareaId))
     .where(and(...where))
     .orderBy(sql`${tasks.dueDate} asc nulls last`, PRIORITY_ORDER, desc(tasks.createdAt))
     .limit(f.limit ?? 300);
@@ -126,10 +137,12 @@ export async function getTaskDetail(user: SessionUser, id: string) {
       task: tasks,
       areaName: areas.name,
       areaColor: areas.color,
+      subareaName: subareas.name,
       creatorName: users.fullName,
     })
     .from(tasks)
     .leftJoin(areas, eq(areas.id, tasks.areaId))
+    .leftJoin(subareas, eq(subareas.id, tasks.subareaId))
     .leftJoin(users, eq(users.id, tasks.createdBy))
     .where(eq(tasks.id, id))
     .limit(1);
@@ -175,6 +188,7 @@ export async function getTaskDetail(user: SessionUser, id: string) {
     ...t.task,
     areaName: t.areaName,
     areaColor: t.areaColor,
+    subareaName: t.subareaName,
     creatorName: t.creatorName,
     assignees,
     subtasks,

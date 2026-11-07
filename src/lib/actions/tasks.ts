@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { and, eq, inArray, or } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { attachments, taskAssignees, taskComments, tasks } from "@/db/schema";
+import { attachments, subareas, taskAssignees, taskComments, tasks } from "@/db/schema";
 import { actionUser } from "@/lib/auth/session";
 import { canCreateTaskIn } from "@/lib/auth/permissions";
 import { taskAccess } from "@/lib/services/access";
@@ -48,12 +48,20 @@ export async function saveTask(_prev: ActionState, fd: FormData): Promise<Action
     let assignees = uuidList(fd, "assignees");
     const isPrivate = fd.get("isPrivate") === "on";
 
+    // Subárea: debe pertenecer al área elegida
+    let subareaId = optionalUuid.parse(str(fd, "subareaId"));
+    if (subareaId) {
+      const [sa] = await db.select({ areaId: subareas.areaId }).from(subareas).where(eq(subareas.id, subareaId)).limit(1);
+      if (!sa || sa.areaId !== data.areaId) subareaId = null;
+    }
+
     const values = {
       title: data.title,
       description: strOrNull(fd, "description"),
       status: data.status,
       priority: data.priority,
       areaId: data.areaId,
+      subareaId,
       dueDate,
       isPrivate,
     };
@@ -66,6 +74,7 @@ export async function saveTask(_prev: ActionState, fd: FormData): Promise<Action
       if (access.task.parentTaskId) {
         // Las subtareas heredan área y privacidad de la tarea principal
         values.areaId = access.task.areaId;
+        values.subareaId = access.task.subareaId;
         values.isPrivate = access.task.isPrivate;
       } else if (data.areaId !== access.task.areaId) assert(canCreateTaskIn(user, data.areaId), "No puedes mover la tarea a esa área.");
       previous = access.assigneeIds;
@@ -88,6 +97,7 @@ export async function saveTask(_prev: ActionState, fd: FormData): Promise<Action
         assert(parent?.canWork, "No puedes agregar subtareas aquí.");
         assert(!parent.task.parentTaskId, "Una subtarea no puede tener subtareas.");
         values.areaId = parent.task.areaId;
+        values.subareaId = parent.task.subareaId;
         values.isPrivate = parent.task.isPrivate;
       } else {
         assert(canCreateTaskIn(user, data.areaId), "Solo puedes crear tareas en tus áreas.");

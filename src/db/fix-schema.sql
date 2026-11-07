@@ -50,6 +50,10 @@ CREATE TABLE IF NOT EXISTS subarea_members (
   PRIMARY KEY (subarea_id, user_id)
 );
 
+-- Tareas por subárea
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS subarea_id uuid REFERENCES subareas(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS tasks_subarea_idx ON tasks (subarea_id);
+
 -- 2. Columnas que faltan en tablas existentes -------------------------------
 ALTER TABLE tasks              ADD COLUMN IF NOT EXISTS is_private    boolean NOT NULL DEFAULT false;
 ALTER TABLE events             ADD COLUMN IF NOT EXISTS updated_by    uuid REFERENCES users(id);

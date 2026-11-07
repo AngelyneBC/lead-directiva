@@ -3,6 +3,7 @@ import { requireUser } from "@/lib/auth/session";
 import { can } from "@/lib/auth/permissions";
 import { getActiveAreas, getActiveUsers, teamAreasFor, teamFor } from "@/lib/queries/common";
 import { getTaskDetail } from "@/lib/queries/tasks";
+import { getSubareaOptions } from "@/lib/queries/subareas";
 import { TaskForm } from "@/components/tasks/task-form";
 import { PageHeader } from "@/components/ui";
 
@@ -19,6 +20,8 @@ export default async function EditTaskPage({ params }: { params: Promise<{ id: s
     ? areas
     : areas.filter((a) => user.areaIds.includes(a.id) || a.id === task.areaId);
 
+  const subs = await getSubareaOptions(allowed.map((a) => a.id));
+
   return (
     <div className="mx-auto max-w-3xl">
       <PageHeader title="Editar tarea" />
@@ -27,12 +30,14 @@ export default async function EditTaskPage({ params }: { params: Promise<{ id: s
         areas={allowed}
         users={teamFor(user, users, task.assignees.map((a) => a.id))}
         teams={teamAreasFor(user, areas)}
+        subareas={subs}
         values={{
           id,
           parentTaskId: task.parentTaskId ?? undefined,
           title: task.title,
           description: task.description ?? "",
           areaId: task.areaId ?? "",
+          subareaId: task.subareaId ?? "",
           status: task.status,
           priority: task.priority,
           dueDate: task.dueDate ?? "",

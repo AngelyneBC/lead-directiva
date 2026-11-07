@@ -11,6 +11,8 @@ import { dayKey, diffDays, formatDateLong, formatKey, formatRelative, formatTime
 import { Avatar, Badge, ButtonLink, Card, CardHeader, EmptyState } from "@/components/ui";
 import { RequestRow } from "@/components/collab/request-row";
 import { TaskList } from "@/components/tasks/task-ui";
+import { SubareaBoard } from "@/components/areas/subarea-board";
+import { getSubareas } from "@/lib/queries/subareas";
 import { cn } from "@/lib/utils";
 
 export default async function DashboardPage() {
@@ -27,6 +29,9 @@ export default async function DashboardPage() {
     getCalendarsForUser(user),
   ]);
   const canCreateEvent = cals.some((c) => atLeast(c.level, "editar"));
+  // Subáreas de mis áreas, con sus tareas abiertas
+  const subs = await getSubareas(user.areaIds);
+  const subTasks = subs.length ? await getTasks(user, { subareaIds: subs.map((s) => s.id) }) : [];
 
   const overdue = myTasks.filter((t) => t.dueDate && t.dueDate < today);
   const soon = myTasks.filter((t) => t.dueDate && t.dueDate >= today && diffDays(t.dueDate, today) <= 3);
@@ -92,6 +97,9 @@ export default async function DashboardPage() {
           </Link>
         ))}
       </div>
+
+      {/* Subáreas de mi área */}
+      <SubareaBoard user={user} areas={myAreas} subareas={subs} tasks={subTasks} />
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
