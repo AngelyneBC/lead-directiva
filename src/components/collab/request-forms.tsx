@@ -35,11 +35,14 @@ export function RequestForm({
   const [from, setFrom] = useState(defaultFrom);
   const [target, setTarget] = useState("");
   const approval = type === "aprobacion";
-  const approvalRoles = targets.roles.filter((r) => r === "presidencia" || r === "vicepresidencia");
+  // VP y Chief of Staff tienen el mismo rango y van primero; Presidencia, después de consultarlo con ellas
+  const ORDER = ["vicepresidencia", "chief_of_staff", "presidencia"];
+  const orderedRoles = [...targets.roles].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
+  const approvalRoles = orderedRoles;
   const types = (Object.keys(REQUEST_TYPE) as (keyof typeof REQUEST_TYPE)[]).filter(
     (t) => t !== "aprobacion" || approvalRoles.length > 0
   );
-  const roles = approval ? approvalRoles : targets.roles;
+  const roles = approval ? approvalRoles : orderedRoles;
   const peopleGroup = target.startsWith("people:") ? targets.people.find((g) => `people:${g.areaId}` === target) : null;
   const nothing = targets.areas.length === 0 && targets.roles.length === 0 && targets.people.length === 0;
 
@@ -75,7 +78,12 @@ export function RequestForm({
             </label>
           ))}
         </div>
-        {approval && <p className="mt-2 text-xs text-zinc-500">Las propuestas para aprobación se envían a Presidencia o Vicepresidencia.</p>}
+        {approval && (
+          <p className="mt-2 text-xs text-zinc-500">
+            Las propuestas para aprobación van a Vicepresidencia o Chief of Staff. A Presidencia, solo después de haberlo
+            consultado con ellas.
+          </p>
+        )}
       </div>
 
       <div>
@@ -100,7 +108,10 @@ export function RequestForm({
             {roles.length > 0 && (
               <optgroup label="Directiva">
                 {roles.map((r) => (
-                  <option key={r} value={`role:${r}`}>{ROLE_NAMES[r] ?? r}</option>
+                  <option key={r} value={`role:${r}`}>
+                    {ROLE_NAMES[r] ?? r}
+                    {approval && r === "presidencia" ? " (consultado antes con VP o Chief of Staff)" : ""}
+                  </option>
                 ))}
               </optgroup>
             )}

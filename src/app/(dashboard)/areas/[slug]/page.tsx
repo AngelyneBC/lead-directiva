@@ -2,9 +2,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, CalendarDays, CheckSquare, Plus } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
-import { canCreateTaskIn, canManageSubareas, ROLE_LABELS } from "@/lib/auth/permissions";
+import { canCreateTaskIn, canManageSubareas, canSeeAreaDetail, canSeeAreaSummary, ROLE_LABELS } from "@/lib/auth/permissions";
 import { getActiveAreas, getCalendarsForUser } from "@/lib/queries/common";
-import { getAreaMembers } from "@/lib/queries/areas";
+import { getAreaMembers, getAreasWeekly } from "@/lib/queries/areas";
+import { AreaWeekStrip, lastAreaStatus, StatusLegend } from "@/components/areas/area-summary";
+import { StatusBadge } from "@/components/seguimiento/status-badge";
 import { getUpcomingEvents } from "@/lib/queries/events";
 import { getTasks } from "@/lib/queries/tasks";
 import { getActivity } from "@/lib/queries/collab";
@@ -19,7 +21,9 @@ export default async function AreaPage({ params }: { params: Promise<{ slug: str
   const user = await requireUser();
   const areas = await getActiveAreas();
   const area = areas.find((a) => a.slug === slug);
-  if (!area) notFound();
+  if (!area || !canSeeAreaSummary(user, area.id)) notFound();
+  // Sin acceso al detalle (tareas, pendientes): solo el resumen del área
+  if (!canSeeAreaDetail(user, area.id)) return <AreaSummaryPage area={area} user={user} />;
 
   const [members, upcoming, tasks, cals, activity, subs] = await Promise.all([
     getAreaMembers(area.id),
@@ -154,6 +158,89 @@ export default async function AreaPage({ params }: { params: Promise<{ slug: str
             </ul>
           </Card>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** Resumen tipo reporte: estado semanal, próximos eventos y equipo. Sin tareas ni pendientes. */
+async function AreaSummaryPage({
+  area,
+  user,
+}: {
+  area: { id: string; name: string; color: string };
+  user: Awaited<ReturnType<typeof requireUser>>;
+}) {
+  const [members, upcoming, weekly] = await Promise.all([getAreaMembers(area.id), getUpcomingEvents(user, 30, 50), getAreasWeekly()]);
+  const events = upcoming.filter((e) => e.areas.some((a) => a.id === area.id)).slice(0, 6);
+  const status = lastAreaStatus(weekly, area.id);
+  const leaders = members.filter((m) => m.role === "lider" || m.role === "sublider");
+  const team = [...new Map(members.map((m) => [m.userId, m])).values()];
+
+  return (
+    <div className="space-y-6">
+      <Link href="/areas" className="inline-flex items-center gap-1.5 text-sm text-zinc-500 hover:text-zinc-800">
+        <ArrowLeft className="size-4" /> Áreas
+      </Link>
+      <div className="flex items-center gap-3">
+        <span className="size-10 rounded-xl" style={{ backgroundColor: area.color }} />
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">{area.name}</h1>
+          <p className="text-sm text-zinc-500">
+            {leaders.length ? leaders.map((l) => `${l.fullName} (${ROLE_LABELS[l.role]})`).join(" · ") : "Sin líder asignado"}
+          </p>
+        </div>
+      </div>
+
+      <Card>
+        <CardHeader
+          title={`Resumen del área${weekly ? ` · ${weekly.cycleName}` : ""}`}
+          action={status ? <StatusBadge status={status} /> : <span className="text-xs text-zinc-400">Sin estado registrado</span>}
+        />
+        <div className="space-y-4 p-5">
+          <AreaWeekStrip weekly={weekly} areaId={area.id} />
+          <StatusLegend />
+          <p className="text-xs text-zinc-400">
+            Cada semana muestra el estado que registró el área en la Bitácora. Las tareas y pendientes del área solo los ven sus
+            líderes, sublíderes y la directiva.
+          </p>
+        </div>
+      </Card>
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card>
+          <CardHeader title="Próximos eventos" />
+          {events.length === 0 ? (
+            <p className="px-5 py-6 text-sm text-zinc-500">No hay eventos próximos.</p>
+          ) : (
+            <ul className="divide-y divide-zinc-100">
+              {events.map((e) => (
+                <li key={e.id}>
+                  <Link href={`/calendario/eventos/${e.id}`} className="flex gap-3 px-5 py-2.5 hover:bg-zinc-50/70">
+                    <span className="mt-1 h-8 w-1 rounded-full" style={{ backgroundColor: e.color }} />
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-medium text-zinc-900">{e.title}</span>
+                      <span className="block text-xs text-zinc-500">{formatDateTime(e.startAt)}</span>
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+        <Card>
+          <CardHeader title={`Equipo (${team.length})`} />
+          <ul className="divide-y divide-zinc-100">
+            {members.map((m) => (
+              <li key={`${m.userId}-${m.role}`} className="flex items-center gap-3 px-5 py-2.5">
+                <Avatar name={m.fullName} src={m.avatarUrl} size={30} />
+                <p className="min-w-0 flex-1 truncate text-sm font-medium text-zinc-800">{m.fullName}</p>
+                <span className="text-xs text-zinc-500">{ROLE_LABELS[m.role]}</span>
+              </li>
+            ))}
+            {members.length === 0 && <li className="px-5 py-4 text-sm text-zinc-500">Sin integrantes asignados.</li>}
+          </ul>
+        </Card>
       </div>
     </div>
   );

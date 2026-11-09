@@ -1,6 +1,9 @@
 import { and, asc, eq, gte, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { calendars, events, eventAreas, tasks, userRoles, users } from "@/db/schema";
+import { getAreaEvolution, getCurrentCycle } from "@/lib/queries/seguimiento";
+import { cycleWeek, todayKey } from "@/lib/dates";
+import type { AreaStatus } from "@/types";
 
 export async function getAreaMembers(areaId?: string) {
   return db
@@ -48,3 +51,29 @@ export async function getAreaStats(today: string) {
   ]);
   return { taskRows, eventRows };
 }
+
+/**
+ * Estado semanal de cada área en el ciclo actual (lo que se registra en la Bitácora).
+ * Es el "resumen" que ven quienes no pueden ver las tareas de un área.
+ */
+export async function getAreasWeekly() {
+  const cycle = await getCurrentCycle();
+  if (!cycle) return null;
+  const rows = await getAreaEvolution(cycle.id);
+  const currentWeek = Math.max(1, cycleWeek(todayKey(), cycle.startDate));
+  const byArea = new Map<string, Map<number, AreaStatus>>();
+  let maxWeek = currentWeek;
+  for (const r of rows) {
+    if (!byArea.has(r.areaId)) byArea.set(r.areaId, new Map());
+    byArea.get(r.areaId)!.set(r.weekNumber, r.status);
+    maxWeek = Math.max(maxWeek, r.weekNumber);
+  }
+  return {
+    cycleName: cycle.name,
+    currentWeek,
+    weeks: Array.from({ length: Math.max(maxWeek, 8) }, (_, i) => i + 1),
+    byArea,
+  };
+}
+
+export type AreasWeekly = NonNullable<Awaited<ReturnType<typeof getAreasWeekly>>>;

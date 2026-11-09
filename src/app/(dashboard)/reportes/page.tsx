@@ -3,7 +3,7 @@ import { AlertTriangle, CheckCircle2, Clock, Download, FileText, Inbox } from "l
 import { db } from "@/db";
 import { calendars, eventAreas, eventParticipants, events, requests } from "@/db/schema";
 import { requireCapability } from "@/lib/auth/session";
-import { canSeeMonthlyReport } from "@/lib/auth/permissions";
+import { canSeeMonthlyReport, seesAllAreas } from "@/lib/auth/permissions";
 import { periodOfDay, reportLink, shiftPeriod } from "@/lib/reports/monthly";
 import { getActiveAreas } from "@/lib/queries/common";
 import { getAreaStats } from "@/lib/queries/areas";
@@ -29,7 +29,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   const from = startOfDay(addDays(today, -Number(range)));
   const now = new Date();
 
-  const [areas, stats, attendance, reqStatus] = await Promise.all([
+  const [allAreas, stats, attendance, reqStatus] = await Promise.all([
     getActiveAreas(),
     getAreaStats(today),
     db
@@ -52,6 +52,8 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
       .groupBy(requests.status),
   ]);
 
+  // Líderes y sublíderes: solo sus áreas. La directiva ve todas.
+  const areas = seesAllAreas(user) ? allAreas : allAreas.filter((a) => user.leadAreaIds.includes(a.id));
   const rows = areas.map((a) => {
     const s = stats.taskRows.find((t) => t.areaId === a.id);
     const total = s?.total ?? 0;

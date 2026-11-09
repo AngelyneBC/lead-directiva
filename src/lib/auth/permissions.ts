@@ -47,7 +47,8 @@ const ROLE_CAPS: Record<UserRole, Capability[]> = {
   admin: CAPABILITIES.map((c) => c.key),
   presidencia: ["manage_all_events", "manage_all_tasks", "announce", "approve", "reports", "view_all_activity", "seguimiento"],
   vicepresidencia: ["manage_all_events", "manage_all_tasks", "announce", "approve", "reports", "view_all_activity", "seguimiento"],
-  chief_of_staff: ["manage_all_events", "manage_all_tasks", "announce", "reports", "view_all_activity", "seguimiento"],
+  // Chief of Staff tiene el mismo nivel que Vicepresidencia (también aprueba)
+  chief_of_staff: ["manage_all_events", "manage_all_tasks", "announce", "approve", "reports", "view_all_activity", "seguimiento"],
   lider: ["announce", "reports", "seguimiento"],
   // El sublíder tiene el mismo nivel que el líder
   sublider: ["announce", "reports", "seguimiento"],
@@ -226,11 +227,37 @@ export function canManageTask(user: SessionUser, t: TaskLike) {
   );
 }
 
+/**
+ * Ver una tarea:
+ *  - Presidencia, Vicepresidencia y Chief of Staff (y el admin): todas.
+ *  - Líderes y sublíderes: las de su área.
+ *  - Todos: las que crearon o tienen asignadas.
+ * Nadie más ve tareas ni pendientes de otras áreas.
+ */
 export function canViewTask(user: SessionUser, t: TaskLike, assigneeIds: string[]) {
-  // Una voluntaria solo ve sus tareas (asignadas o creadas por ella)
-  if (isOnlyMember(user)) return assigneeIds.includes(user.id) || t.createdBy === user.id;
-  if (!t.isPrivate) return true;
-  return user.isDirectiva || canManageTask(user, t) || assigneeIds.includes(user.id);
+  if (assigneeIds.includes(user.id) || t.createdBy === user.id) return true;
+  if (seesAllAreas(user)) return true;
+  return !!t.areaId && user.leadAreaIds.includes(t.areaId);
+}
+
+/* ───────────── Áreas ───────────── */
+
+/** Presidencia, Vicepresidencia y Chief of Staff (y el admin): ven el detalle de todas las áreas */
+export function seesAllAreas(user: SessionUser) {
+  return user.isDirectiva || can(user, "manage_all_tasks");
+}
+
+/** Detalle completo de un área (tareas, pendientes, actividad): directiva o sus líderes y sublíderes */
+export function canSeeAreaDetail(user: SessionUser, areaId: string) {
+  return seesAllAreas(user) || user.leadAreaIds.includes(areaId);
+}
+
+/**
+ * Resumen de un área (estado semanal, equipo, próximos eventos, sin tareas):
+ * líderes y sublíderes ven el de cualquier área; las voluntarias, solo el de la suya.
+ */
+export function canSeeAreaSummary(user: SessionUser, areaId: string) {
+  return canSeeAreaDetail(user, areaId) || user.leadAreaIds.length > 0 || user.areaIds.includes(areaId);
 }
 
 /** Puede cambiar estado, comentar, adjuntar y gestionar subtareas */

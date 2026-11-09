@@ -84,8 +84,6 @@ export async function createRequest(_prev: ActionState, fd: FormData): Promise<A
     if (data.target.startsWith("role:")) {
       const role = data.target.slice(5) as UserRole;
       assert(allowed.roles.includes(role), "No puedes enviar solicitudes a ese destinatario.");
-      if (data.type === "aprobacion")
-        assert(role === "presidencia" || role === "vicepresidencia", "Las propuestas para aprobación van a Presidencia o Vicepresidencia.");
       toRole = role;
       toLabel = ROLE_LABELS[role];
     } else if (data.target.startsWith("people:")) {
@@ -94,14 +92,14 @@ export async function createRequest(_prev: ActionState, fd: FormData): Promise<A
       assert(personId.success, "Elige a la persona.");
       const person = allowed.people.find((g) => g.areaId === areaId)?.people.find((x) => x.id === personId.data);
       assert(person, "No puedes enviar solicitudes a esa persona.");
-      assert(data.type !== "aprobacion", "Las propuestas para aprobación van a Presidencia o Vicepresidencia.");
+      assert(data.type !== "aprobacion", "Las propuestas para aprobación van a Vicepresidencia, Chief of Staff o Presidencia.");
       toUserId = person.id;
       toLabel = person.name;
     } else {
       const areaId = uuid.parse(data.target.replace(/^area:/, ""));
       const area = allowed.areas.find((a) => a.id === areaId);
       assert(area, "No puedes enviar solicitudes a esa área.");
-      assert(data.type !== "aprobacion", "Las propuestas para aprobación van a Presidencia o Vicepresidencia.");
+      assert(data.type !== "aprobacion", "Las propuestas para aprobación van a Vicepresidencia, Chief of Staff o Presidencia.");
       toAreaId = area.id;
       toLabel = area.name;
     }

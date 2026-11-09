@@ -2,7 +2,10 @@ import Link from "next/link";
 import { LayoutGrid } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
 import { getActiveAreas } from "@/lib/queries/common";
-import { getAreaMembers, getAreaStats } from "@/lib/queries/areas";
+import { getAreaMembers, getAreaStats, getAreasWeekly } from "@/lib/queries/areas";
+import { canSeeAreaDetail, canSeeAreaSummary, seesAllAreas } from "@/lib/auth/permissions";
+import { AreaWeekStrip, lastAreaStatus } from "@/components/areas/area-summary";
+import { StatusBadge } from "@/components/seguimiento/status-badge";
 import { todayKey } from "@/lib/dates";
 import { AvatarStack, Card, EmptyState, PageHeader } from "@/components/ui";
 
@@ -10,11 +13,23 @@ export const metadata = { title: "Áreas" };
 
 export default async function AreasPage() {
   const user = await requireUser();
-  const [areas, members, stats] = await Promise.all([getActiveAreas(), getAreaMembers(), getAreaStats(todayKey())]);
+  const [allAreas, members, stats, weekly] = await Promise.all([
+    getActiveAreas(),
+    getAreaMembers(),
+    getAreaStats(todayKey()),
+    getAreasWeekly(),
+  ]);
+  // Directiva: todo. Líderes y sublíderes: detalle de su área y resumen de las demás. Voluntarias: resumen de la suya.
+  const areas = allAreas.filter((a) => canSeeAreaSummary(user, a.id));
+  const description = seesAllAreas(user)
+    ? "Equipos, pendientes y próximas actividades de cada área."
+    : user.leadAreaIds.length
+      ? "El detalle de tu área y el estado semanal de las demás."
+      : "Resumen del estado de tu área.";
 
   return (
     <div>
-      <PageHeader title="Áreas" description="Equipos, pendientes y próximas actividades de cada área." />
+      <PageHeader title="Áreas" description={description} />
       {areas.length === 0 ? (
         <Card>
           <EmptyState icon={<LayoutGrid className="size-10" />} title="No hay áreas configuradas" />
@@ -27,6 +42,8 @@ export default async function AreasPage() {
             const s = stats.taskRows.find((t) => t.areaId === a.id);
             const ev = stats.eventRows.find((e) => e.areaId === a.id)?.n ?? 0;
             const mine = user.areaIds.includes(a.id);
+            const detail = canSeeAreaDetail(user, a.id);
+            const status = lastAreaStatus(weekly, a.id);
             return (
               <Link key={a.id} href={`/areas/${a.slug}`} className="card group overflow-hidden transition hover:border-zinc-300 hover:shadow-sm">
                 <div className="h-1.5" style={{ backgroundColor: a.color }} />
@@ -38,6 +55,7 @@ export default async function AreasPage() {
                   <p className="mt-1 truncate text-xs text-zinc-500">
                     {leaders.length ? `Líder: ${leaders.map((l) => l.fullName).join(", ")}` : "Sin líder asignado"}
                   </p>
+                  {detail ? (
                   <div className="mt-4 grid grid-cols-3 gap-2 text-center">
                     <div className="rounded-lg bg-zinc-50 py-2">
                       <p className="text-lg font-semibold tabular-nums">{s?.open ?? 0}</p>
@@ -52,6 +70,15 @@ export default async function AreasPage() {
                       <p className="text-[11px] text-zinc-500">Eventos</p>
                     </div>
                   </div>
+                  ) : (
+                    <div className="mt-4 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-medium text-zinc-500">Estado actual</span>
+                        {status ? <StatusBadge status={status} /> : <span className="text-xs text-zinc-400">Sin registro</span>}
+                      </div>
+                      <AreaWeekStrip weekly={weekly} areaId={a.id} compact />
+                    </div>
+                  )}
                   <div className="mt-4 flex items-center justify-between">
                     <AvatarStack
                       people={team.map((m) => ({ id: m.userId, fullName: m.fullName, avatarUrl: m.avatarUrl }))}

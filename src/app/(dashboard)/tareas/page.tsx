@@ -2,6 +2,7 @@ import Link from "next/link";
 import { CheckSquare, Columns3, List, Plus } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
 import { getActiveAreas } from "@/lib/queries/common";
+import { seesAllAreas } from "@/lib/auth/permissions";
 import { getTasks } from "@/lib/queries/tasks";
 import { TASK_PRIORITY, TASK_STATUS } from "@/lib/labels";
 import { ButtonLink, Card, EmptyState, PageHeader, Tabs } from "@/components/ui";
@@ -18,11 +19,17 @@ export default async function TasksPage({
 }) {
   const sp = await searchParams;
   const user = await requireUser();
-  const areas = await getActiveAreas();
+  const allAreas = await getActiveAreas();
 
-  const scope = sp.scope === "all" || sp.scope === "area" ? sp.scope : "mine";
+  // Directiva: todas las áreas. Líderes y sublíderes: solo las suyas. Voluntarias: solo sus tareas.
+  const seeAll = seesAllAreas(user);
+  const myAreas = allAreas.filter((a) => (seeAll ? user.areaIds : user.leadAreaIds).includes(a.id));
+  const areas = seeAll ? allAreas : myAreas;
+
+  const requested = sp.scope === "all" || sp.scope === "area" ? sp.scope : "mine";
+  const scope = requested === "all" && !seeAll ? (myAreas.length ? "area" : "mine") : requested === "area" && !myAreas.length && !seeAll ? "mine" : requested;
   const view = sp.view === "board" ? "board" : "list";
-  const areaId = areas.some((a) => a.id === sp.area) ? sp.area : scope === "area" ? user.areaIds[0] : undefined;
+  const areaId = areas.some((a) => a.id === sp.area) ? sp.area : scope === "area" ? myAreas[0]?.id : undefined;
   const status = sp.status && sp.status in TASK_STATUS ? (sp.status as TaskStatus) : undefined;
   const priority = sp.priority && sp.priority in TASK_PRIORITY ? (sp.priority as TaskPriority) : undefined;
 
@@ -42,7 +49,6 @@ export default async function TasksPage({
     return `/tareas?${p}`;
   };
 
-  const myAreas = areas.filter((a) => user.areaIds.includes(a.id));
 
   return (
     <div>
@@ -62,7 +68,7 @@ export default async function TasksPage({
           items={[
             { key: "mine", label: "Mis tareas", href: qs({ scope: "mine", area: undefined }) },
             ...(myAreas.length ? [{ key: "area", label: "Mi área", href: qs({ scope: "area", area: myAreas[0].id }) }] : []),
-            { key: "all", label: "Vista general", href: qs({ scope: "all", area: undefined }) },
+            ...(seeAll ? [{ key: "all", label: "Vista general", href: qs({ scope: "all", area: undefined }) }] : []),
           ]}
         />
         <div className="flex items-center rounded-lg border border-zinc-200 bg-white p-0.5 shadow-xs lg:ml-auto">
@@ -91,7 +97,7 @@ export default async function TasksPage({
         <input name="q" defaultValue={sp.q} placeholder="Buscar…" className="field col-span-2 sm:w-56" />
         {scope !== "mine" && (
           <select name="area" defaultValue={areaId ?? ""} className="field sm:w-48">
-            <option value="">Todas las áreas</option>
+            <option value="">{seeAll ? "Todas las áreas" : "Todas mis áreas"}</option>
             {areas.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.name}
