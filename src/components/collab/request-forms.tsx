@@ -9,20 +9,66 @@ import { REQUEST_STATUS, REQUEST_TYPE } from "@/lib/labels";
 
 type Area = { id: string; name: string };
 
-export function RequestForm({ fromAreas, allAreas, defaultFrom }: { fromAreas: Area[]; allAreas: Area[]; defaultFrom: string }) {
+export type RequestTargetsProps = {
+  areas: Area[];
+  roles: ("presidencia" | "vicepresidencia" | "chief_of_staff" | string)[];
+  people: { areaId: string; areaName: string; people: { id: string; name: string; role: string }[] }[];
+};
+
+const ROLE_NAMES: Record<string, string> = {
+  presidencia: "Presidencia",
+  vicepresidencia: "Vicepresidencia",
+  chief_of_staff: "Chief of Staff",
+};
+
+export function RequestForm({
+  fromAreas,
+  targets,
+  defaultFrom,
+}: {
+  fromAreas: Area[];
+  targets: RequestTargetsProps;
+  defaultFrom: string;
+}) {
   const [state, action] = useActionState(createRequest, undefined);
   const [type, setType] = useState<keyof typeof REQUEST_TYPE>("apoyo");
   const [from, setFrom] = useState(defaultFrom);
+  const [target, setTarget] = useState("");
   const approval = type === "aprobacion";
+  const approvalRoles = targets.roles.filter((r) => r === "presidencia" || r === "vicepresidencia");
+  const types = (Object.keys(REQUEST_TYPE) as (keyof typeof REQUEST_TYPE)[]).filter(
+    (t) => t !== "aprobacion" || approvalRoles.length > 0
+  );
+  const roles = approval ? approvalRoles : targets.roles;
+  const peopleGroup = target.startsWith("people:") ? targets.people.find((g) => `people:${g.areaId}` === target) : null;
+  const nothing = targets.areas.length === 0 && targets.roles.length === 0 && targets.people.length === 0;
+
+  if (nothing)
+    return (
+      <div className="card p-6 text-sm text-zinc-600">
+        Todavía no tienes un área asignada, así que no hay a quién enviar solicitudes. Pide al administrador que te agregue a tu
+        área.
+      </div>
+    );
 
   return (
     <form action={action} className="card space-y-5 p-5 sm:p-6">
       <div>
         <p className="label">Tipo</p>
         <div className="flex flex-wrap gap-2">
-          {(Object.keys(REQUEST_TYPE) as (keyof typeof REQUEST_TYPE)[]).map((t) => (
+          {types.map((t) => (
             <label key={t} className="cursor-pointer">
-              <input type="radio" name="type" value={t} checked={type === t} onChange={() => setType(t)} className="peer sr-only" />
+              <input
+                type="radio"
+                name="type"
+                value={t}
+                checked={type === t}
+                onChange={() => {
+                  setType(t);
+                  if (t === "aprobacion") setTarget(`role:${approvalRoles[0]}`);
+                }}
+                className="peer sr-only"
+              />
               <span className="inline-block rounded-full border border-zinc-200 px-3 py-1.5 text-sm text-zinc-600 peer-checked:border-zinc-900 peer-checked:bg-zinc-900 peer-checked:text-white">
                 {REQUEST_TYPE[t]}
               </span>
@@ -49,21 +95,42 @@ export function RequestForm({ fromAreas, allAreas, defaultFrom }: { fromAreas: A
         </div>
         <div>
           <label className="label" htmlFor="target">Para</label>
-          <select id="target" name="target" required key={approval ? "a" : "b"} defaultValue={approval ? "role:presidencia" : ""} className="field">
-            {!approval && <option value="" disabled>Elige un área…</option>}
-            <optgroup label="Directiva">
-              <option value="role:presidencia">Presidencia</option>
-              <option value="role:vicepresidencia">Vicepresidencia</option>
-            </optgroup>
-            {!approval && (
-              <optgroup label="Áreas">
-                {allAreas.filter((a) => a.id !== from).map((a) => (
+          <select id="target" name="target" required value={target} onChange={(e) => setTarget(e.target.value)} className="field">
+            <option value="" disabled>Elige el destino…</option>
+            {roles.length > 0 && (
+              <optgroup label="Directiva">
+                {roles.map((r) => (
+                  <option key={r} value={`role:${r}`}>{ROLE_NAMES[r] ?? r}</option>
+                ))}
+              </optgroup>
+            )}
+            {!approval && targets.areas.length > 0 && (
+              <optgroup label="Áreas · llega a su líder y sublíder">
+                {targets.areas.map((a) => (
                   <option key={a.id} value={`area:${a.id}`}>{a.name}</option>
+                ))}
+              </optgroup>
+            )}
+            {!approval && targets.people.length > 0 && (
+              <optgroup label="Una persona de mi área">
+                {targets.people.map((g) => (
+                  <option key={g.areaId} value={`people:${g.areaId}`}>Alguien de {g.areaName}</option>
                 ))}
               </optgroup>
             )}
           </select>
         </div>
+        {peopleGroup && (
+          <div>
+            <label className="label" htmlFor="toUserId">Persona</label>
+            <select id="toUserId" name="toUserId" required defaultValue="" key={peopleGroup.areaId} className="field">
+              <option value="" disabled>Elige a la persona…</option>
+              {peopleGroup.people.map((p) => (
+                <option key={p.id} value={p.id}>{p.name} · {p.role}</option>
+              ))}
+            </select>
+          </div>
+        )}
         <div>
           <label className="label" htmlFor="dueDate">¿Para cuándo?</label>
           <input id="dueDate" type="date" name="dueDate" className="field" />

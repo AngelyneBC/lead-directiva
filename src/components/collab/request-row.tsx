@@ -21,7 +21,7 @@ export function RequestRow({ r }: { r: RequestItem }) {
           <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-zinc-500">
             <span>{r.fromAreaName ?? r.creatorName ?? "—"}</span>
             <ArrowRight className="size-3" />
-            <span className="font-medium text-zinc-700">{r.toRole ? ROLE_LABELS[r.toRole] : r.toAreaName}</span>
+            <span className="font-medium text-zinc-700">{r.toUserName ?? (r.toRole ? ROLE_LABELS[r.toRole] : r.toAreaName)}</span>
             <span className="text-zinc-300">·</span>
             <span>{formatRelative(r.createdAt)}</span>
             {r.dueDate && (

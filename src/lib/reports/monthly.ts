@@ -331,8 +331,10 @@ export async function getMonthlyReport(p: Period): Promise<MonthlyReport> {
       from_area: string | null;
       to_area: string | null;
     }>(sql`
-      select r.created_at, r.title, r.type, r.status, r.to_role, fa.name as from_area, ta.name as to_area
+      select r.created_at, r.title, r.type, r.status, r.to_role, fa.name as from_area,
+        coalesce(ta.name, tu.full_name) as to_area
       from requests r
+      left join users tu on tu.id = r.to_user_id
       left join areas fa on fa.id = r.from_area_id
       left join areas ta on ta.id = r.to_area_id
       where r.created_at >= ${ts(p.start)} and r.created_at < ${ts(p.end)}

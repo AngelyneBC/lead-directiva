@@ -19,7 +19,8 @@ export const announcements = pgTable("announcements", {
 /**
  * Solicitudes entre áreas (apoyo, difusión, colaboración) y
  * propuestas enviadas a Presidencia / Vicepresidencia para aprobación.
- * Destino: toAreaId (otra área) o toRole (presidencia / vicepresidencia).
+ * Destino: toAreaId (un área → sus líderes y sublíderes), toRole (presidencia / vicepresidencia /
+ * chief_of_staff) o toUserId (una persona).
  */
 export const requests = pgTable(
   "requests",
@@ -32,6 +33,8 @@ export const requests = pgTable(
     fromAreaId: uuid("from_area_id").references(() => areas.id, { onDelete: "set null" }),
     toAreaId: uuid("to_area_id").references(() => areas.id, { onDelete: "set null" }),
     toRole: userRoleEnum("to_role"),
+    /** Solicitud a una persona (voluntaria, líder o sublíder) */
+    toUserId: uuid("to_user_id").references(() => users.id, { onDelete: "set null" }),
     dueDate: date("due_date"),
     createdBy: uuid("created_by").references(() => users.id),
     decidedBy: uuid("decided_by").references(() => users.id),
@@ -40,7 +43,11 @@ export const requests = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("requests_to_area_idx").on(t.toAreaId), index("requests_from_area_idx").on(t.fromAreaId)]
+  (t) => [
+    index("requests_to_area_idx").on(t.toAreaId),
+    index("requests_from_area_idx").on(t.fromAreaId),
+    index("requests_to_user_idx").on(t.toUserId),
+  ]
 );
 
 /** Seguimiento de la solicitud: comentarios y cambios de estado */

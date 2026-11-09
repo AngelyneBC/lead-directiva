@@ -1,7 +1,7 @@
 import { and, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { activityLog, announcements, areas, notifications, users } from "@/db/schema";
-import { can, canViewAnnouncement, isOnlyMember, type SessionUser } from "@/lib/auth/permissions";
+import { can, canEditAnnouncement, canViewAnnouncement, isOnlyMember, type SessionUser } from "@/lib/auth/permissions";
 
 export async function getAnnouncements(user: SessionUser, opts: { limit?: number; q?: string } = {}) {
   const rows = await db
@@ -36,7 +36,7 @@ export async function getAnnouncements(user: SessionUser, opts: { limit?: number
     .limit(opts.limit ?? 50);
   return rows
     .filter((a) => canViewAnnouncement(user, a))
-    .map((a) => ({ ...a, canEdit: user.isAdmin || (a.createdBy === user.id && can(user, "announce")) }));
+    .map((a) => ({ ...a, canEdit: canEditAnnouncement(user, a) }));
 }
 
 export async function getNotifications(userId: string, limit = 100) {

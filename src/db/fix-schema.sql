@@ -170,6 +170,10 @@ SELECT n.id, unnest(p.roles), 'editar'
 FROM nuevos n
 JOIN privados p ON p.name = n.name;
 
+-- Solicitudes dirigidas a una persona
+ALTER TABLE requests ADD COLUMN IF NOT EXISTS to_user_id uuid REFERENCES users(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS requests_to_user_idx ON requests (to_user_id);
+
 COMMIT;
 
 -- 6. Comprobación (debe devolver 5 filas, una por tabla nueva) --------------

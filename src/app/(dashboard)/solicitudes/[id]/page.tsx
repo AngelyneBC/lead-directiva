@@ -24,7 +24,7 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
 
   let options: S[] = [];
   if (r.canRespond)
-    options = r.toRole
+    options = r.toRole && r.type === "aprobacion"
       ? ["pendiente", "en_proceso", "aprobada", "rechazada"]
       : ["pendiente", "en_proceso", "completada", "rechazada"];
   if (r.createdBy === user.id && ["pendiente", "en_proceso"].includes(r.status)) options = [...options, "cancelada"];
@@ -61,7 +61,9 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
             <span>{r.creatorName}</span>
           )}
           <ArrowRight className="size-3.5" />
-          {r.toRole ? (
+          {r.toUserId ? (
+            <Badge>{r.toUserName ?? "Persona"}</Badge>
+          ) : r.toRole ? (
             <Badge>{ROLE_LABELS[r.toRole]}</Badge>
           ) : (
             <Badge color={r.toAreaColor ?? undefined}>{r.toAreaName}</Badge>

@@ -5,7 +5,7 @@ import { getActiveAreas } from "@/lib/queries/common";
 import { getAnnouncements } from "@/lib/queries/collab";
 import { deleteAnnouncement } from "@/lib/actions/collab";
 import { formatDateTime } from "@/lib/dates";
-import { AnnouncementForm } from "@/components/collab/announcement-form";
+import { AnnouncementContent, AnnouncementForm } from "@/components/collab/announcement-form";
 import { ActionButton } from "@/components/forms";
 import { Avatar, Badge, Card, EmptyState, PageHeader } from "@/components/ui";
 
@@ -15,6 +15,8 @@ export default async function AnnouncementsPage() {
   const user = await requireUser();
   const [list, areas] = await Promise.all([getAnnouncements(user), getActiveAreas()]);
   const canAnnounce = can(user, "announce");
+  // Al editar: la directiva puede dirigirlo a cualquier área; líderes y sublíderes, solo a la suya
+  const editAreas = user.isDirectiva ? areas : areas.filter((a) => user.leadAreaIds.includes(a.id));
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -51,8 +53,12 @@ export default async function AnnouncementsPage() {
                   </ActionButton>
                 )}
               </div>
-              <h2 className="text-base font-semibold text-zinc-900">{a.title}</h2>
-              <p className="mt-1.5 text-sm leading-relaxed whitespace-pre-wrap text-zinc-700">{a.body}</p>
+              <AnnouncementContent
+                initial={{ id: a.id, title: a.title, body: a.body, areaId: a.areaId, pinned: a.pinned }}
+                canEdit={a.canEdit}
+                areas={a.areaId && !editAreas.some((x) => x.id === a.areaId) ? [...editAreas, { id: a.areaId, name: a.areaName ?? "Área" }] : editAreas}
+                allowOrgWide={user.isDirectiva}
+              />
             </Card>
           ))
         )}

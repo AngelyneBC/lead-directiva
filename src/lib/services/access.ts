@@ -5,12 +5,12 @@ import {
   canEditEvent,
   canManageTask,
   canRespondRequest,
+  canEditAnnouncement,
   canViewAnnouncement,
   canViewEvent,
   canViewRequest,
   canViewTask,
   canWorkOnTask,
-  can,
   type SessionUser,
 } from "@/lib/auth/permissions";
 import { getCalendarsForUser } from "@/lib/queries/common";
@@ -75,7 +75,7 @@ export async function announcementAccess(user: SessionUser, id: string) {
   return {
     announcement: a,
     canView: canViewAnnouncement(user, a),
-    canEdit: user.isAdmin || (a.createdBy === user.id && can(user, "announce")),
+    canEdit: canEditAnnouncement(user, a),
   };
 }
 

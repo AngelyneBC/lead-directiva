@@ -8,6 +8,7 @@ import { db } from "@/db";
 import { announcements, attachments, notifications, requestComments, requests, userRoles, users } from "@/db/schema";
 import { actionUser } from "@/lib/auth/session";
 import { can, ROLE_LABELS } from "@/lib/auth/permissions";
+import { getRequestTargets } from "@/lib/queries/requests";
 import { announcementAccess, requestAccess } from "@/lib/services/access";
 import { logActivity, notify } from "@/lib/services/activity";
 import { isValidKey } from "@/lib/dates";
@@ -74,14 +75,35 @@ export async function createRequest(_prev: ActionState, fd: FormData): Promise<A
     });
     if (data.fromAreaId) assert(user.isDirectiva || user.areaIds.includes(data.fromAreaId), "Solo puedes enviar desde tus áreas.");
 
+    // Destinos permitidos según el rol de quien envía (ver requestScope en permissions.ts)
+    const allowed = await getRequestTargets(user);
     let toAreaId: string | null = null;
-    let toRole: "presidencia" | "vicepresidencia" | null = null;
-    if (data.target === "role:presidencia" || data.target === "role:vicepresidencia") {
-      toRole = data.target.slice(5) as "presidencia" | "vicepresidencia";
-    } else {
+    let toRole: UserRole | null = null;
+    let toUserId: string | null = null;
+    let toLabel = "";
+    if (data.target.startsWith("role:")) {
+      const role = data.target.slice(5) as UserRole;
+      assert(allowed.roles.includes(role), "No puedes enviar solicitudes a ese destinatario.");
+      if (data.type === "aprobacion")
+        assert(role === "presidencia" || role === "vicepresidencia", "Las propuestas para aprobación van a Presidencia o Vicepresidencia.");
+      toRole = role;
+      toLabel = ROLE_LABELS[role];
+    } else if (data.target.startsWith("people:")) {
+      const areaId = uuid.parse(data.target.slice(7));
+      const personId = uuid.safeParse(str(fd, "toUserId"));
+      assert(personId.success, "Elige a la persona.");
+      const person = allowed.people.find((g) => g.areaId === areaId)?.people.find((x) => x.id === personId.data);
+      assert(person, "No puedes enviar solicitudes a esa persona.");
       assert(data.type !== "aprobacion", "Las propuestas para aprobación van a Presidencia o Vicepresidencia.");
-      toAreaId = uuid.parse(data.target.replace(/^area:/, ""));
-      assert(toAreaId !== data.fromAreaId, "Elige un área distinta a la tuya.");
+      toUserId = person.id;
+      toLabel = person.name;
+    } else {
+      const areaId = uuid.parse(data.target.replace(/^area:/, ""));
+      const area = allowed.areas.find((a) => a.id === areaId);
+      assert(area, "No puedes enviar solicitudes a esa área.");
+      assert(data.type !== "aprobacion", "Las propuestas para aprobación van a Presidencia o Vicepresidencia.");
+      toAreaId = area.id;
+      toLabel = area.name;
     }
     const due = str(fd, "dueDate");
 
@@ -94,22 +116,26 @@ export async function createRequest(_prev: ActionState, fd: FormData): Promise<A
         fromAreaId: data.fromAreaId,
         toAreaId,
         toRole,
+        toUserId,
         dueDate: isValidKey(due) ? due : null,
         createdBy: user.id,
       })
       .returning({ id: requests.id });
     id = r.id;
 
-    // Destinatarios + líderes/sublíderes del área que la envía (para que estén al tanto)
-    const recipients = [
-      ...(toRole ? await usersWithRole([toRole]) : await leadsOf(toAreaId!)),
-      ...(data.fromAreaId ? await leadsOf(data.fromAreaId) : []),
-    ];
+    // A un área: solo sus líderes y sublíderes (nunca las voluntarias).
+    // En solicitudes a un área o a la directiva, también se avisa a los líderes del área que la envía.
+    const recipients = toUserId
+      ? [toUserId]
+      : [
+          ...(toRole ? await usersWithRole([toRole]) : await leadsOf(toAreaId!)),
+          ...(data.fromAreaId ? await leadsOf(data.fromAreaId) : []),
+        ];
     await notify(
       recipients,
       {
         type: "request",
-        title: `${toRole ? "Nueva propuesta para aprobación" : `Nueva solicitud de ${REQUEST_TYPE[data.type].toLowerCase()}`}: ${data.title}`,
+        title: `${data.type === "aprobacion" ? "Nueva propuesta para aprobación" : `Nueva solicitud de ${REQUEST_TYPE[data.type].toLowerCase()}`}: ${data.title}`,
         body: `Enviada por ${user.fullName}`,
         link: `/solicitudes/${id}`,
       },
@@ -120,7 +146,7 @@ export async function createRequest(_prev: ActionState, fd: FormData): Promise<A
       action: "created",
       entityType: "request",
       entityId: id,
-      summary: `envió la solicitud “${data.title}”${toRole ? ` a ${ROLE_LABELS[toRole]}` : ""}`,
+      summary: `envió la solicitud “${data.title}” a ${toLabel}`,
       areaId: data.fromAreaId,
     });
   } catch (e) {
@@ -176,8 +202,9 @@ export async function updateRequest(_prev: ActionState, fd: FormData): Promise<A
 
     const interested = [
       r.createdBy,
+      r.toUserId,
       ...(r.toAreaId ? await leadsOf(r.toAreaId) : []),
-      ...(r.fromAreaId ? await leadsOf(r.fromAreaId) : []),
+      ...(r.fromAreaId && !r.toUserId ? await leadsOf(r.fromAreaId) : []),
       ...(r.toRole ? await usersWithRole([r.toRole]) : []),
     ];
     await notify(
@@ -230,8 +257,8 @@ export async function deleteRequest(id: string): Promise<ActionState> {
 export async function saveAnnouncement(_prev: ActionState, fd: FormData): Promise<ActionState> {
   try {
     const user = await actionUser();
-    assert(can(user, "announce"), "No tienes permiso para publicar comunicados.");
     const id = str(fd, "id") || null;
+    if (!id) assert(can(user, "announce"), "No tienes permiso para publicar comunicados.");
     const title = z.string().min(3, "Escribe un título.").max(200).parse(str(fd, "title"));
     const body = z.string().min(3, "Escribe el contenido.").max(20000).parse(str(fd, "body"));
     const areaId = optionalUuid.parse(str(fd, "areaId"));
@@ -239,8 +266,19 @@ export async function saveAnnouncement(_prev: ActionState, fd: FormData): Promis
 
     if (id) {
       const access = await announcementAccess(user, id);
-      assert(access?.canEdit);
+      assert(access?.canEdit, "No puedes editar este comunicado.");
+      // Líderes y sublíderes: al editar, el comunicado queda en su área (o donde ya estaba)
+      if (!user.isDirectiva && areaId !== access.announcement.areaId)
+        assert(!!areaId && user.leadAreaIds.includes(areaId), "Solo puedes dirigirlo a tu área.");
       await db.update(announcements).set({ title, body, areaId, pinned, updatedAt: new Date() }).where(eq(announcements.id, id));
+      await logActivity({
+        userId: user.id,
+        action: "updated",
+        entityType: "announcement",
+        entityId: id,
+        summary: `editó el comunicado “${title}”`,
+        areaId,
+      });
     } else {
       const [a] = await db
         .insert(announcements)
@@ -272,9 +310,17 @@ export async function deleteAnnouncement(id: string): Promise<ActionState> {
   try {
     const user = await actionUser();
     const access = await announcementAccess(user, uuid.parse(id));
-    assert(access?.canEdit);
+    assert(access?.canEdit, "No puedes eliminar este comunicado.");
     await db.delete(attachments).where(and(eq(attachments.entityType, "announcement"), eq(attachments.entityId, id)));
     await db.delete(announcements).where(eq(announcements.id, id));
+    await logActivity({
+      userId: user.id,
+      action: "deleted",
+      entityType: "announcement",
+      entityId: id,
+      summary: `eliminó el comunicado “${access.announcement.title}”`,
+      areaId: access.announcement.areaId,
+    });
     revalidatePath("/comunicados");
     revalidatePath("/");
     return { ok: true };

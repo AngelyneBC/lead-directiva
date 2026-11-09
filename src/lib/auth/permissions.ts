@@ -251,14 +251,70 @@ type RequestLike = {
   fromAreaId: string | null;
   toAreaId: string | null;
   toRole: UserRole | null;
+  /** Solicitud dirigida a una persona */
+  toUserId?: string | null;
 };
 
+/** Roles de la directiva a los que líderes y sublíderes pueden enviar solicitudes */
+export const REQUEST_ROLES: UserRole[] = ["presidencia", "vicepresidencia", "chief_of_staff"];
+
+/** Áreas donde la persona es voluntaria (rol miembro) */
+export function memberAreaIds(user: SessionUser) {
+  return [...new Set(user.roles.filter((r) => r.role === "miembro" && r.areaId).map((r) => r.areaId as string))];
+}
+
+/**
+ * A quién puede dirigir una solicitud (sin contar las personas, que dependen de quién está en cada área):
+ *  - Voluntarias: a los líderes y sublíderes de su área, o a una persona de su área.
+ *  - Líderes y sublíderes: a otras áreas (llega a sus líderes y sublíderes), a Presidencia, Vicepresidencia
+ *    o Chief of Staff, o a una voluntaria de su propia área.
+ *  - Presidencia, Vicepresidencia y Chief of Staff: solo a áreas (llega a líderes y sublíderes).
+ *  - Admin: a todo.
+ * Las solicitudes a un área NUNCA llegan a sus voluntarias.
+ */
+export function requestScope(user: SessionUser, allAreaIds: string[]) {
+  if (user.isAdmin) return { areaIds: allAreaIds, roles: REQUEST_ROLES, peopleAreaIds: allAreaIds };
+  const areaIds = new Set<string>();
+  const roles = new Set<UserRole>();
+  const peopleAreaIds = new Set<string>();
+  if (user.roles.some((r) => REQUEST_ROLES.includes(r.role))) allAreaIds.forEach((a) => areaIds.add(a));
+  if (user.leadAreaIds.length) {
+    allAreaIds.filter((a) => !user.leadAreaIds.includes(a)).forEach((a) => areaIds.add(a));
+    REQUEST_ROLES.forEach((r) => roles.add(r));
+    user.leadAreaIds.forEach((a) => peopleAreaIds.add(a));
+  }
+  for (const a of memberAreaIds(user)) {
+    if (user.leadAreaIds.includes(a)) continue;
+    areaIds.add(a);
+    peopleAreaIds.add(a);
+  }
+  return { areaIds: [...areaIds], roles: [...roles], peopleAreaIds: [...peopleAreaIds] };
+}
+
+/**
+ * Personas a las que puede escribir dentro de un área:
+ * líder o sublíder del área → solo a sus voluntarias; voluntaria → a cualquiera de su área.
+ */
+export function canRequestToPerson(
+  user: SessionUser,
+  areaId: string,
+  target: { id: string; roles: { role: UserRole; areaId: string | null }[] }
+) {
+  if (target.id === user.id) return false;
+  const inArea = target.roles.filter((r) => r.areaId === areaId).map((r) => r.role);
+  if (inArea.length === 0) return false;
+  if (user.isAdmin) return true;
+  if (user.leadAreaIds.includes(areaId)) return inArea.includes("miembro") && !inArea.some((r) => r === "lider" || r === "sublider");
+  return memberAreaIds(user).includes(areaId);
+}
+
 export function canViewRequest(user: SessionUser, r: RequestLike) {
-  // Las solicitudes son de líderes, sublíderes y directiva: una voluntaria solo ve las que ella envió
+  // Una voluntaria solo ve las que envió o las que van dirigidas a ella; las de un área no le llegan
   return (
     user.isDirectiva ||
     can(user, "approve") ||
     r.createdBy === user.id ||
+    (!!r.toUserId && r.toUserId === user.id) ||
     (!!r.fromAreaId && user.leadAreaIds.includes(r.fromAreaId)) ||
     (!!r.toAreaId && user.leadAreaIds.includes(r.toAreaId))
   );
@@ -267,13 +323,27 @@ export function canViewRequest(user: SessionUser, r: RequestLike) {
 /** ¿Puede responder / cambiar el estado de la solicitud? */
 export function canRespondRequest(user: SessionUser, r: RequestLike) {
   if (user.isAdmin) return true;
-  if (r.toRole) return can(user, "approve") && hasRole(user, r.toRole);
-  if (r.toAreaId) return user.leadAreaIds.includes(r.toAreaId) || can(user, "manage_all_tasks");
-  return user.isDirectiva;
+  if (r.toUserId) return r.toUserId === user.id;
+  if (r.toRole) return hasRole(user, r.toRole);
+  // A un área: solo sus líderes y sublíderes
+  if (r.toAreaId) return user.leadAreaIds.includes(r.toAreaId);
+  return false;
 }
 
 /* ───────────── Comunicados ───────────── */
 
 export function canViewAnnouncement(user: SessionUser, a: { areaId: string | null }) {
   return !a.areaId || user.isDirectiva || user.areaIds.includes(a.areaId);
+}
+
+/**
+ * Editar o eliminar un comunicado: Presidencia, Vicepresidencia y Chief of Staff (todos);
+ * líderes y sublíderes (los de su área y los que publicaron); y quien lo publicó.
+ */
+export function canEditAnnouncement(user: SessionUser, a: { areaId: string | null; createdBy: string | null }) {
+  return (
+    user.isDirectiva ||
+    (!!a.areaId && user.leadAreaIds.includes(a.areaId)) ||
+    (a.createdBy === user.id && can(user, "announce"))
+  );
 }
