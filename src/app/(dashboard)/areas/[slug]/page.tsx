@@ -177,11 +177,16 @@ async function AreaSummaryPage({
   const leaders = members.filter((m) => m.role === "lider" || m.role === "sublider");
   const team = [...new Map(members.map((m) => [m.userId, m])).values()];
 
+  // Las voluntarias llegan directo aquí: sin enlace de vuelta a una lista que no tienen
+  const showBack = user.leadAreaIds.length > 0 || user.areaIds.length > 1;
+
   return (
     <div className="space-y-6">
-      <Link href="/areas" className="inline-flex items-center gap-1.5 text-sm text-zinc-500 hover:text-zinc-800">
-        <ArrowLeft className="size-4" /> Áreas
-      </Link>
+      {showBack && (
+        <Link href="/areas" className="inline-flex items-center gap-1.5 text-sm text-zinc-500 hover:text-zinc-800">
+          <ArrowLeft className="size-4" /> Áreas
+        </Link>
+      )}
       <div className="flex items-center gap-3">
         <span className="size-10 rounded-xl" style={{ backgroundColor: area.color }} />
         <div>

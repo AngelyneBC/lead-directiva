@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { LayoutGrid } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
 import { getActiveAreas } from "@/lib/queries/common";
@@ -21,6 +22,8 @@ export default async function AreasPage() {
   ]);
   // Directiva: todo. Líderes y sublíderes: detalle de su área y resumen de las demás. Voluntarias: resumen de la suya.
   const areas = allAreas.filter((a) => canSeeAreaSummary(user, a.id));
+  // Voluntaria con una sola área: directo a la vista de su área (sin la lista de una tarjeta)
+  if (!seesAllAreas(user) && user.leadAreaIds.length === 0 && areas.length === 1) redirect(`/areas/${areas[0].slug}`);
   const description = seesAllAreas(user)
     ? "Equipos, pendientes y próximas actividades de cada área."
     : user.leadAreaIds.length

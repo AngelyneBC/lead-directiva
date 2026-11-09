@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { signOut } from "@/auth";
 import { AppShell, type NavSection } from "@/components/shell/app-shell";
 import { requireUser } from "@/lib/auth/session";
-import { can, ROLE_LABELS } from "@/lib/auth/permissions";
+import { can, ROLE_LABELS, seesAllAreas } from "@/lib/auth/permissions";
 import { syncAlertsForUser, unreadCount } from "@/lib/services/activity";
 import { getRequestsToAttend } from "@/lib/queries/requests";
 
@@ -21,7 +21,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
         { href: "/tareas", label: "Tareas", icon: "tasks" },
         { href: "/solicitudes", label: "Solicitudes", icon: "requests", badge: toAttend.length },
         { href: "/comunicados", label: "Comunicados", icon: "announcements" },
-        { href: "/areas", label: "Áreas", icon: "areas" },
+        // Voluntarias: entran directo a su área
+        { href: "/areas", label: seesAllAreas(user) || user.leadAreaIds.length ? "Áreas" : "Mi área", icon: "areas" },
       ],
     },
     {
