@@ -37,6 +37,7 @@ const ICONS = {
   users: Users,
   shield: Shield,
   settings: Settings2,
+  bell: Bell,
 } as const;
 
 export type NavItem = { href: string; label: string; icon: keyof typeof ICONS; badge?: number };

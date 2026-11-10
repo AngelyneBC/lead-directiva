@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { and, eq, gte, inArray, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { attachments, eventAreas, eventParticipants, eventReminders, events } from "@/db/schema";
+import { attachments, eventAreas, eventParticipants, eventReminders, events, notifications } from "@/db/schema";
 import { actionUser } from "@/lib/auth/session";
 import { atLeast } from "@/lib/auth/permissions";
 import { getCalendarsForUser } from "@/lib/queries/common";
@@ -259,6 +259,8 @@ export async function deleteEvent(id: string, scope: "this" | "future" | "all" =
       ids = rows.map((r) => r.id);
     }
     await db.delete(attachments).where(and(eq(attachments.entityType, "event"), inArray(attachments.entityId, ids)));
+    // Invitaciones y recordatorios que apuntaban a estas fechas
+    await db.delete(notifications).where(inArray(notifications.link, ids.map((e) => `/calendario/eventos/${e}`)));
     await db.delete(events).where(inArray(events.id, ids));
     const extra = ids.length > 1 ? ` (${ids.length} fechas)` : "";
     await notify(

@@ -41,6 +41,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
         { href: "/admin/usuarios", label: "Usuarios", icon: "users" },
         { href: "/admin/areas", label: "Áreas", icon: "settings" },
         { href: "/admin/calendarios", label: "Calendarios", icon: "shield" },
+        ...(user.isAdmin ? [{ href: "/admin/notificaciones", label: "Notificaciones", icon: "bell" as const }] : []),
       ],
     });
   }

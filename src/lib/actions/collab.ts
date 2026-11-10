@@ -310,6 +310,7 @@ export async function deleteAnnouncement(id: string): Promise<ActionState> {
     const access = await announcementAccess(user, uuid.parse(id));
     assert(access?.canEdit, "No puedes eliminar este comunicado.");
     await db.delete(attachments).where(and(eq(attachments.entityType, "announcement"), eq(attachments.entityId, id)));
+    await db.delete(notifications).where(eq(notifications.link, `/comunicados#${id}`));
     await db.delete(announcements).where(eq(announcements.id, id));
     await logActivity({
       userId: user.id,

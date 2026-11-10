@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { and, eq, inArray, or } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { attachments, subareas, taskAssignees, taskComments, tasks } from "@/db/schema";
+import { attachments, notifications, subareas, taskAssignees, taskComments, tasks } from "@/db/schema";
 import { actionUser } from "@/lib/auth/session";
 import { canCreateTaskIn } from "@/lib/auth/permissions";
 import { taskAccess } from "@/lib/services/access";
@@ -259,7 +259,10 @@ export async function deleteTask(id: string): Promise<ActionState> {
     assert(access?.canManage, "No puedes eliminar esta tarea.");
     // Subtareas primero (no hay FK en cascada para parent_task_id). Los adjuntos no tienen FK: se borran a mano.
     const subIds = (await db.select({ id: tasks.id }).from(tasks).where(eq(tasks.parentTaskId, id))).map((t) => t.id);
-    await db.delete(attachments).where(and(eq(attachments.entityType, "task"), inArray(attachments.entityId, [id, ...subIds])));
+    const allIds = [id, ...subIds];
+    await db.delete(attachments).where(and(eq(attachments.entityType, "task"), inArray(attachments.entityId, allIds)));
+    // Notificaciones que apuntaban a la tarea o sus subtareas (asignaciones, comentarios, vencimientos)
+    await db.delete(notifications).where(inArray(notifications.link, allIds.map((t) => `/tareas/${t}`)));
     await db.delete(tasks).where(or(eq(tasks.parentTaskId, id), eq(tasks.id, id)));
     await logActivity({
       userId: user.id,

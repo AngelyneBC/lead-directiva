@@ -98,3 +98,9 @@ export const AGENDA_ESTADO = {
   hecho: { label: "Hecho", cls: "bg-emerald-100 text-emerald-700" },
   cancelado: { label: "Cancelado", cls: "bg-zinc-100 text-zinc-500 line-through" },
 } as const;
+
+/**
+ * Antigüedad (en semanas) para limpiar notificaciones desde Administración.
+ * El mínimo es 1 semana: pasado ese plazo, las alertas automáticas (vencidas, recordatorios) ya no se vuelven a crear.
+ */
+export const PURGE_WEEKS = [1, 2, 4, 8, 12] as const;

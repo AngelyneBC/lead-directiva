@@ -1,10 +1,11 @@
 import { notFound } from "next/navigation";
+import { Trash2 } from "lucide-react";
 import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { permissions, userRoles, users } from "@/db/schema";
 import { requireCapability } from "@/lib/auth/session";
 import { getActiveAreas } from "@/lib/queries/common";
-import { setUserActive } from "@/lib/actions/admin";
+import { deleteUser, setUserActive } from "@/lib/actions/admin";
 import { formatDateTime } from "@/lib/dates";
 import { UserForm } from "@/components/admin/admin-forms";
 import { ActionButton } from "@/components/forms";
@@ -64,6 +65,24 @@ export default async function EditUserPage({ params }: { params: Promise<{ id: s
             }
           >
             {u.isActive ? "Desactivar" : "Reactivar"}
+          </ActionButton>
+        </Card>
+      )}
+      {id !== me.id && me.isAdmin && (
+        <Card className="flex flex-col gap-3 border-red-200 p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-sm font-medium text-red-700">Eliminar cuenta</p>
+            <p className="text-xs text-zinc-500">
+              Se borra de la base de datos con sus roles, permisos, notificaciones y comentarios en tareas. Lo que creó (tareas,
+              eventos, comunicados, solicitudes) se conserva sin autor. No se puede deshacer.
+            </p>
+          </div>
+          <ActionButton
+            action={deleteUser.bind(null, id)}
+            confirm={`¿Eliminar definitivamente la cuenta de ${u.fullName}? No se puede deshacer.`}
+            className="shrink-0 rounded-lg bg-red-600 px-3 py-2 text-sm font-medium text-white hover:bg-red-700"
+          >
+            <Trash2 className="size-4" /> Eliminar cuenta
           </ActionButton>
         </Card>
       )}

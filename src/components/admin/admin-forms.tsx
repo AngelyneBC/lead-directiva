@@ -6,6 +6,7 @@ import { Plus, Trash2 } from "lucide-react";
 import {
   addCalendarAccess,
   createPrivateCalendar,
+  purgeNotifications,
   saveArea,
   saveUser,
   updateCalendar,
@@ -13,7 +14,7 @@ import {
 import { SubmitButton } from "@/components/forms";
 import { FormError } from "@/components/ui";
 import { AREA_ROLES, ASSIGNABLE_ROLES, CAPABILITIES, defaultCapsFor, ROLE_LABELS } from "@/lib/auth/permissions";
-import { ACCESS_LEVEL } from "@/lib/labels";
+import { ACCESS_LEVEL, PURGE_WEEKS } from "@/lib/labels";
 import type { UserRole } from "@/types";
 
 type Area = { id: string; name: string; color: string };
@@ -244,6 +245,48 @@ export function AccessForm({ calendarId, users }: { calendarId: string; users: {
       </select>
       <SubmitButton variant="secondary" className="h-9 py-1" pendingText="…">Dar acceso</SubmitButton>
       {state?.error && <span className="text-xs text-red-600">{state.error}</span>}
+    </form>
+  );
+}
+
+/* ───────────── Limpieza de notificaciones ───────────── */
+
+export function PurgeNotificationsForm() {
+  const [state, action] = useActionState(purgeNotifications, undefined);
+  return (
+    <form
+      action={action}
+      onSubmit={(e) => {
+        if (!window.confirm("¿Eliminar estas notificaciones de la base de datos? No se puede deshacer.")) e.preventDefault();
+      }}
+      className="space-y-4"
+    >
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="block">
+          <span className="mb-1 block text-sm font-medium text-zinc-700">Antigüedad</span>
+          <select name="weeks" defaultValue="4" className="field">
+            {PURGE_WEEKS.map((w) => (
+              <option key={w} value={w}>
+                Más de {w} semana{w > 1 ? "s" : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-sm font-medium text-zinc-700">Cuáles</span>
+          <select name="scope" defaultValue="read" className="field">
+            <option value="read">Solo las leídas</option>
+            <option value="all">Todas (leídas y sin leer)</option>
+          </select>
+        </label>
+      </div>
+      <FormError message={state?.error} />
+      {state?.ok && state.message && (
+        <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{state.message}</p>
+      )}
+      <SubmitButton pendingText="Limpiando…" className="bg-red-600 hover:bg-red-700">
+        <Trash2 className="size-4" /> Limpiar notificaciones
+      </SubmitButton>
     </form>
   );
 }

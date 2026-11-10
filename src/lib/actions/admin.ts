@@ -2,13 +2,32 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { and, eq, isNull, ne, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { areas, calendarAccess, calendars, permissions, userRoles, users } from "@/db/schema";
+import {
+  announcements,
+  areas,
+  attachments,
+  bitacoraEntries,
+  calendarAccess,
+  calendars,
+  directiveAgenda,
+  events,
+  notifications,
+  permissions,
+  requestComments,
+  requests,
+  subareas,
+  taskComments,
+  tasks,
+  userRoles,
+  users,
+} from "@/db/schema";
 import { actionUser } from "@/lib/auth/session";
 import { AREA_ROLES, ASSIGNABLE_ROLES, CAPABILITIES, can, ROLE_LABELS } from "@/lib/auth/permissions";
 import { logActivity } from "@/lib/services/activity";
+import { PURGE_WEEKS } from "@/lib/labels";
 import type { UserRole } from "@/types";
 import { assert, errorMessage, list, str, strOrNull, uuid, type ActionState } from "./_shared";
 
@@ -116,6 +135,92 @@ export async function setUserActive(id: string, active: boolean): Promise<Action
     return { ok: true };
   } catch (e) {
     return { error: errorMessage(e, "No se pudo actualizar.") };
+  }
+}
+
+/**
+ * Elimina la cuenta de la base de datos (solo admin).
+ * Lo que la persona creó (tareas, eventos, comunicados, solicitudes, bitácora) se conserva sin autor;
+ * se borran sus roles, permisos, asignaciones, notificaciones y comentarios en tareas.
+ */
+export async function deleteUser(id: string): Promise<ActionState> {
+  try {
+    const admin = await adminUser();
+    assert(admin.isAdmin, "Solo el administrador puede eliminar cuentas.");
+    const userId = uuid.parse(id);
+    assert(userId !== admin.id, "No puedes eliminar tu propia cuenta.");
+    const [u] = await db.select({ fullName: users.fullName, email: users.email }).from(users).where(eq(users.id, userId)).limit(1);
+    if (!u) return { error: "La cuenta ya no existe." };
+
+    // Todo o nada: si algo falla, no queda la cuenta a medio borrar
+    await db.batch([
+      db.update(tasks).set({ createdBy: null }).where(eq(tasks.createdBy, userId)),
+      db.update(tasks).set({ assignedTo: null }).where(eq(tasks.assignedTo, userId)),
+      db.delete(taskComments).where(eq(taskComments.userId, userId)),
+      db.update(events).set({ createdBy: null }).where(eq(events.createdBy, userId)),
+      db.update(events).set({ updatedBy: null }).where(eq(events.updatedBy, userId)),
+      db.update(announcements).set({ createdBy: null }).where(eq(announcements.createdBy, userId)),
+      db.update(requests).set({ createdBy: null }).where(eq(requests.createdBy, userId)),
+      db.update(requests).set({ decidedBy: null }).where(eq(requests.decidedBy, userId)),
+      db.update(requestComments).set({ userId: null }).where(eq(requestComments.userId, userId)),
+      db.update(attachments).set({ uploadedBy: null }).where(eq(attachments.uploadedBy, userId)),
+      db.update(subareas).set({ createdBy: null }).where(eq(subareas.createdBy, userId)),
+      db.update(bitacoraEntries).set({ createdBy: null }).where(eq(bitacoraEntries.createdBy, userId)),
+      db.update(directiveAgenda).set({ createdBy: null }).where(eq(directiveAgenda.createdBy, userId)),
+      // En la agenda se deja el nombre escrito como responsable
+      db
+        .update(directiveAgenda)
+        .set({ responsibleId: null, responsibleLabel: sql`coalesce(${directiveAgenda.responsibleLabel}, ${u.fullName})` })
+        .where(eq(directiveAgenda.responsibleId, userId)),
+      // Roles, permisos, notificaciones, asignaciones, participaciones y subáreas se borran en cascada
+      db.delete(users).where(eq(users.id, userId)),
+    ]);
+
+    await logActivity({
+      userId: admin.id,
+      action: "deleted",
+      entityType: "user",
+      entityId: userId,
+      summary: `eliminó la cuenta de ${u.fullName} (${u.email})`,
+    });
+  } catch (e) {
+    return { error: errorMessage(e, "No se pudo eliminar la cuenta.") };
+  }
+  revalidatePath("/admin/usuarios");
+  redirect("/admin/usuarios");
+}
+
+/* ───────────── Notificaciones ───────────── */
+
+/** Borra de la base de datos las notificaciones (de todas las personas) más antiguas que N semanas */
+export async function purgeNotifications(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  try {
+    const admin = await adminUser();
+    assert(admin.isAdmin, "Solo el administrador puede limpiar notificaciones.");
+    const weeks = z.coerce
+      .number()
+      .refine((n) => (PURGE_WEEKS as readonly number[]).includes(n), "Elige una antigüedad válida.")
+      .parse(str(fd, "weeks"));
+    const onlyRead = str(fd, "scope") !== "all";
+    const before = new Date(Date.now() - weeks * 7 * 86400000);
+    const deleted = await db
+      .delete(notifications)
+      .where(and(lt(notifications.createdAt, before), onlyRead ? isNotNull(notifications.readAt) : undefined))
+      .returning({ id: notifications.id });
+    await logActivity({
+      userId: admin.id,
+      action: "deleted",
+      entityType: "notification",
+      summary: `limpió ${deleted.length} notificaciones ${onlyRead ? "leídas " : ""}de más de ${weeks} semana${weeks > 1 ? "s" : ""}`,
+    });
+    revalidatePath("/admin/notificaciones");
+    revalidatePath("/", "layout");
+    return {
+      ok: true,
+      message: deleted.length ? `Se eliminaron ${deleted.length} notificaciones.` : "No había notificaciones para eliminar con ese filtro.",
+    };
+  } catch (e) {
+    return { error: errorMessage(e, "No se pudo limpiar las notificaciones.") };
   }
 }
 

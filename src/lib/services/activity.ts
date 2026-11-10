@@ -132,6 +132,8 @@ export async function directivaIds() {
 export async function syncAlertsForUser(userId: string) {
   const today = todayKey();
   const tomorrow = addDays(today, 1);
+  // Vencidas de hace más de una semana ya avisaron: no se recrean si el admin limpió las notificaciones
+  const weekAgo = addDays(today, -7);
 
   const dueTasks = await db
     .select({ id: tasks.id, title: tasks.title, dueDate: tasks.dueDate })
@@ -141,6 +143,7 @@ export async function syncAlertsForUser(userId: string) {
       and(
         eq(taskAssignees.userId, userId),
         isNotNull(tasks.dueDate),
+        gte(tasks.dueDate, weekAgo),
         lte(tasks.dueDate, tomorrow),
         notInArray(tasks.status, ["completado", "cancelado"])
       )
@@ -207,6 +210,7 @@ export async function syncAlertsForUser(userId: string) {
       if (!responder && !creator) continue;
       const link = `/solicitudes/${r.id}`;
       const ageDays = Math.floor((now.getTime() - r.updatedAt.getTime()) / 86400000);
+      if (r.dueDate && r.dueDate < weekAgo) continue;
       if (r.dueDate && r.dueDate <= tomorrow) {
         const overdue = r.dueDate < today;
         await notify([userId], {
