@@ -1,11 +1,13 @@
 import { Megaphone, Pin, Trash2 } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
-import { can } from "@/lib/auth/permissions";
+import { can, REQUEST_ROLES } from "@/lib/auth/permissions";
 import { getActiveAreas } from "@/lib/queries/common";
 import { getAnnouncements } from "@/lib/queries/collab";
 import { deleteAnnouncement } from "@/lib/actions/collab";
 import { formatDateTime } from "@/lib/dates";
+import { renderRichText } from "@/lib/rich-text-server";
 import { AnnouncementContent, AnnouncementForm } from "@/components/collab/announcement-form";
+import { LikeBar } from "@/components/collab/like-bar";
 import { ActionButton } from "@/components/forms";
 import { Avatar, Badge, Card, EmptyState, PageHeader } from "@/components/ui";
 
@@ -15,21 +17,20 @@ export default async function AnnouncementsPage() {
   const user = await requireUser();
   const [list, areas] = await Promise.all([getAnnouncements(user), getActiveAreas()]);
   const canAnnounce = can(user, "announce");
-  // Al editar: la directiva puede dirigirlo a cualquier área; líderes y sublíderes, solo a la suya
-  const editAreas = user.isDirectiva ? areas : areas.filter((a) => user.leadAreaIds.includes(a.id));
+  const roles = REQUEST_ROLES as string[];
 
   return (
     <div className="mx-auto max-w-3xl">
-      <PageHeader title="Comunicados" description="Anuncios oficiales para toda la organización o para un área." />
+      <PageHeader title="Comunicados" description="Anuncios oficiales para toda la organización, para una o varias áreas o para la directiva." />
       <div className="space-y-4">
-        {canAnnounce && <AnnouncementForm areas={areas} />}
+        {canAnnounce && <AnnouncementForm areas={areas} roles={roles} />}
         {list.length === 0 ? (
           <Card>
             <EmptyState icon={<Megaphone className="size-10" />} title="Todavía no hay comunicados" />
           </Card>
         ) : (
           list.map((a) => (
-            <Card key={a.id} id={a.id} className="scroll-mt-24 p-5">
+            <Card key={a.id} id={a.id} className="scroll-mt-24 p-4 sm:p-5">
               <div className="mb-3 flex items-center gap-3">
                 <Avatar name={a.authorName ?? "?"} src={a.authorAvatar} size={34} />
                 <div className="min-w-0 flex-1">
@@ -41,7 +42,6 @@ export default async function AnnouncementsPage() {
                     <Pin className="size-3" /> Fijado
                   </Badge>
                 )}
-                {a.areaName ? <Badge color={a.areaColor ?? undefined}>{a.areaName}</Badge> : <Badge>Todos</Badge>}
                 {a.canEdit && (
                   <ActionButton
                     action={deleteAnnouncement.bind(null, a.id)}
@@ -53,12 +53,31 @@ export default async function AnnouncementsPage() {
                   </ActionButton>
                 )}
               </div>
+              <div className="-mt-1 mb-3 flex flex-wrap items-center gap-1">
+                <span className="mr-0.5 text-xs text-zinc-400">Para</span>
+                {a.audience.length ? (
+                  a.audience.map((x) => (
+                    <Badge key={x.key} color={x.color ?? undefined}>
+                      {x.name}
+                    </Badge>
+                  ))
+                ) : (
+                  <Badge>Toda la organización</Badge>
+                )}
+              </div>
               <AnnouncementContent
-                initial={{ id: a.id, title: a.title, body: a.body, areaId: a.areaId, pinned: a.pinned }}
+                initial={{ id: a.id, title: a.title, body: a.body, areaIds: a.areaIds, roles: a.roles, pinned: a.pinned }}
+                bodyHtml={renderRichText(a.body)}
                 canEdit={a.canEdit}
-                areas={a.areaId && !editAreas.some((x) => x.id === a.areaId) ? [...editAreas, { id: a.areaId, name: a.areaName ?? "Área" }] : editAreas}
-                allowOrgWide={user.isDirectiva}
+                canChangeAudience={a.canChangeAudience}
+                // Áreas inactivas a las que ya iba el comunicado: se mantienen como opción
+                areas={[
+                  ...areas,
+                  ...a.audience.filter((x) => a.areaIds.includes(x.key) && !areas.some((y) => y.id === x.key)).map((x) => ({ id: x.key, name: x.name, color: x.color })),
+                ]}
+                roles={roles}
               />
+              <LikeBar announcementId={a.id} liked={a.likedByMe} likers={a.likers} myName={user.fullName} />
             </Card>
           ))
         )}

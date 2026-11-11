@@ -7,7 +7,8 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { addDays, addMonths, cycleWeek, cycleWeekStart, startOfDay, todayKey } from "@/lib/dates";
-import type { AgendaEstado, AgendaTipo, AreaStatus, NovedadTipo } from "@/types";
+import { ROLE_LABELS } from "@/lib/auth/permissions";
+import type { AgendaEstado, AgendaTipo, AreaStatus, NovedadTipo, UserRole } from "@/types";
 
 /* ───────────── Periodo ───────────── */
 
@@ -15,6 +16,12 @@ const MONTHS = [
   "enero", "febrero", "marzo", "abril", "mayo", "junio",
   "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
 ];
+
+/** "presidencia,chief_of_staff" → "Presidencia, Chief of Staff" (sin repetidos) */
+function roleNames(list: string | null) {
+  if (!list) return "";
+  return [...new Set(list.split(",").filter(Boolean))].map((r) => ROLE_LABELS[r as UserRole] ?? r).join(", ");
+}
 
 export type Period = {
   /** "2026-10" */
@@ -327,21 +334,28 @@ export async function getMonthlyReport(p: Period): Promise<MonthlyReport> {
       title: string;
       type: string;
       status: string;
-      to_role: string | null;
+      to_roles: string | null;
       from_area: string | null;
       to_area: string | null;
     }>(sql`
-      select r.created_at, r.title, r.type, r.status, r.to_role, fa.name as from_area,
-        coalesce(ta.name, tu.full_name) as to_area
+      select r.created_at, r.title, r.type, r.status, fa.name as from_area,
+        array_to_string(array_append(r.to_roles, r.to_role), ',') as to_roles,
+        coalesce(
+          (select string_agg(ta.name, ', ' order by ta.sort_order, ta.name) from areas ta
+            where ta.id = r.to_area_id or ta.id = any(r.to_area_ids)),
+          tu.full_name
+        ) as to_area
       from requests r
       left join users tu on tu.id = r.to_user_id
       left join areas fa on fa.id = r.from_area_id
-      left join areas ta on ta.id = r.to_area_id
       where r.created_at >= ${ts(p.start)} and r.created_at < ${ts(p.end)}
       order by r.created_at
     `),
-    q<{ created_at: string; title: string; area: string | null }>(sql`
-      select n.created_at, n.title, a.name as area from announcements n left join areas a on a.id = n.area_id
+    q<{ created_at: string; title: string; area: string | null; roles: string | null }>(sql`
+      select n.created_at, n.title, array_to_string(n.roles, ',') as roles,
+        (select string_agg(a.name, ', ' order by a.sort_order, a.name) from areas a
+          where a.id = n.area_id or a.id = any(n.area_ids)) as area
+      from announcements n
       where n.created_at >= ${ts(p.start)} and n.created_at < ${ts(p.end)}
       order by n.created_at
     `),
@@ -496,14 +510,14 @@ export async function getMonthlyReport(p: Period): Promise<MonthlyReport> {
       title: r.title,
       type: r.type,
       from: r.from_area,
-      to: r.to_area,
-      toRole: r.to_role,
+      to: [roleNames(r.to_roles), r.to_area].filter(Boolean).join(", ") || null,
+      toRole: null,
       status: r.status,
     })),
     announcements: announcementRows.map((a) => ({
       date: new Date(a.created_at),
       title: a.title,
-      audience: a.area ?? "Toda la organización",
+      audience: [roleNames(a.roles), a.area].filter(Boolean).join(", ") || "Toda la organización",
     })),
     upcomingEvents: upcomingEventRows.map((e) => ({
       date: new Date(e.start_at),

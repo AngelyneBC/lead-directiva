@@ -1,31 +1,36 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { Megaphone, Pencil } from "lucide-react";
 import { saveAnnouncement } from "@/lib/actions/collab";
 import { SubmitButton } from "@/components/forms";
 import { FormError } from "@/components/ui";
+import { RichTextEditor, RichTextView } from "@/components/rich-text";
+import { RecipientPicker } from "./recipient-picker";
 
-type Area = { id: string; name: string };
-type Initial = { id: string; title: string; body: string; areaId: string | null; pinned: boolean };
+type Area = { id: string; name: string; color?: string | null };
+type Initial = { id: string; title: string; body: string; areaIds: string[]; roles: string[]; pinned: boolean };
 
 function Fields({
   areas,
+  roles,
   initial,
-  allowOrgWide,
+  canChangeAudience,
   onCancel,
   submitText,
   pendingText,
   error,
 }: {
   areas: Area[];
+  roles: string[];
   initial?: Initial;
-  allowOrgWide: boolean;
+  canChangeAudience: boolean;
   onCancel: () => void;
   submitText: string;
   pendingText: string;
   error?: string;
 }) {
+  const [audience, setAudience] = useState({ areaIds: initial?.areaIds ?? [], roles: initial?.roles ?? [] });
   return (
     <>
       {initial && <input type="hidden" name="id" value={initial.id} />}
@@ -37,16 +42,21 @@ function Fields({
         className="field text-base font-medium"
         autoFocus
       />
-      <textarea name="body" required rows={5} defaultValue={initial?.body} placeholder="Escribe el comunicado…" className="field" />
+      <RichTextEditor name="body" defaultValue={initial?.body} placeholder="Escribe el comunicado…" minHeight={140} />
+      {canChangeAudience && (
+        <div>
+          <p className="label">Para</p>
+          <RecipientPicker
+            areas={areas}
+            roles={roles}
+            areaIds={audience.areaIds}
+            selectedRoles={audience.roles}
+            onChange={setAudience}
+            orgWideLabel="Toda la organización"
+          />
+        </div>
+      )}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <select name="areaId" className="field sm:w-64" defaultValue={initial?.areaId ?? (allowOrgWide ? "" : areas[0]?.id)}>
-          {allowOrgWide && <option value="">Para toda la organización</option>}
-          {areas.map((a) => (
-            <option key={a.id} value={a.id}>
-              Solo {a.name}
-            </option>
-          ))}
-        </select>
         <label className="flex items-center gap-2 text-sm text-zinc-700">
           <input type="checkbox" name="pinned" defaultChecked={initial?.pinned} className="size-4 accent-brand-600" /> Fijar arriba
         </label>
@@ -62,15 +72,11 @@ function Fields({
   );
 }
 
-export function AnnouncementForm({ areas }: { areas: Area[] }) {
+export function AnnouncementForm({ areas, roles }: { areas: Area[]; roles: string[] }) {
   const [state, action] = useActionState(saveAnnouncement, undefined);
   const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLFormElement>(null);
   useEffect(() => {
-    if (state?.ok) {
-      ref.current?.reset();
-      setOpen(false);
-    }
+    if (state?.ok) setOpen(false);
   }, [state]);
 
   if (!open)
@@ -85,34 +91,41 @@ export function AnnouncementForm({ areas }: { areas: Area[] }) {
     );
 
   return (
-    <form ref={ref} action={action} className="card space-y-4 p-5">
+    <form action={action} className="card space-y-4 p-5">
       <Fields
         areas={areas}
-        allowOrgWide
+        roles={roles}
+        canChangeAudience
         onCancel={() => setOpen(false)}
         submitText="Publicar"
         pendingText="Publicando…"
         error={state?.error}
       />
-      <p className="text-xs text-zinc-400">Se enviará una notificación a todas las personas destinatarias.</p>
+      <p className="text-xs text-zinc-400">
+        Se enviará una notificación a todas las personas destinatarias. Puedes elegir varias áreas y personas de la directiva a la vez.
+      </p>
     </form>
   );
 }
 
 /**
  * Título y texto de un comunicado, con botón para editarlo en el lugar.
- * `areas`: áreas a las que puede dirigirlo; `allowOrgWide`: puede dejarlo para toda la organización.
+ * `bodyHtml`: el texto ya limpiado en el servidor para mostrarlo.
  */
 export function AnnouncementContent({
   initial,
+  bodyHtml,
   canEdit,
+  canChangeAudience,
   areas,
-  allowOrgWide,
+  roles,
 }: {
   initial: Initial;
+  bodyHtml: string;
   canEdit: boolean;
+  canChangeAudience: boolean;
   areas: Area[];
-  allowOrgWide: boolean;
+  roles: string[];
 }) {
   const [state, action] = useActionState(saveAnnouncement, undefined);
   const [editing, setEditing] = useState(false);
@@ -125,8 +138,9 @@ export function AnnouncementContent({
       <form action={action} className="space-y-3">
         <Fields
           areas={areas}
+          roles={roles}
           initial={initial}
-          allowOrgWide={allowOrgWide || initial.areaId === null}
+          canChangeAudience={canChangeAudience}
           onCancel={() => setEditing(false)}
           submitText="Guardar cambios"
           pendingText="Guardando…"
@@ -150,7 +164,7 @@ export function AnnouncementContent({
           </button>
         )}
       </div>
-      <p className="mt-1.5 text-sm leading-relaxed whitespace-pre-wrap text-zinc-700">{initial.body}</p>
+      <RichTextView html={bodyHtml} className="mt-1.5" />
     </div>
   );
 }

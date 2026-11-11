@@ -36,6 +36,13 @@ body {
   }
 }
 
+/* En el celular, campos de 16px: el iPhone hace zoom al tocar campos con letra más pequeña */
+@media (max-width: 639px) {
+  .field {
+    font-size: 16px;
+  }
+}
+
 /* Barra inferior móvil: respeta el notch */
 .safe-bottom {
   padding-bottom: env(safe-area-inset-bottom);
@@ -43,4 +50,54 @@ body {
 
 .scrollbar-thin {
   scrollbar-width: thin;
+}
+
+/* Texto con formato (editor y vista de comunicados / solicitudes) */
+.rich {
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.rich p {
+  margin: 0 0 0.6em;
+}
+.rich > :last-child {
+  margin-bottom: 0;
+}
+.rich ul,
+.rich ol {
+  margin: 0.2em 0 0.6em;
+  padding-left: 1.4em;
+}
+.rich ul {
+  list-style: disc;
+}
+.rich ul ul {
+  list-style: circle;
+}
+.rich ol {
+  list-style: decimal;
+}
+.rich li > p {
+  margin: 0;
+}
+.rich li + li {
+  margin-top: 0.15em;
+}
+.rich strong,
+.rich b {
+  font-weight: 600;
+  color: var(--color-zinc-900);
+}
+.rich a {
+  color: var(--color-brand-600);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+/* Texto de ayuda del editor vacío */
+.rich p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+  color: var(--color-zinc-400);
 }

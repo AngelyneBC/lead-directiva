@@ -6,6 +6,8 @@ import { createRequest, updateRequest } from "@/lib/actions/collab";
 import { SubmitButton } from "@/components/forms";
 import { FormError } from "@/components/ui";
 import { REQUEST_STATUS, REQUEST_TYPE } from "@/lib/labels";
+import { RichTextEditor } from "@/components/rich-text";
+import { DIRECTIVA_ORDER, Pill, RecipientPicker } from "./recipient-picker";
 
 type Area = { id: string; name: string };
 
@@ -13,12 +15,6 @@ export type RequestTargetsProps = {
   areas: Area[];
   roles: ("presidencia" | "vicepresidencia" | "chief_of_staff" | string)[];
   people: { areaId: string; areaName: string; people: { id: string; name: string; role: string }[] }[];
-};
-
-const ROLE_NAMES: Record<string, string> = {
-  presidencia: "Presidencia",
-  vicepresidencia: "Vicepresidencia",
-  chief_of_staff: "Chief of Staff",
 };
 
 export function RequestForm({
@@ -33,17 +29,15 @@ export function RequestForm({
   const [state, action] = useActionState(createRequest, undefined);
   const [type, setType] = useState<keyof typeof REQUEST_TYPE>("apoyo");
   const [from, setFrom] = useState(defaultFrom);
-  const [target, setTarget] = useState("");
+  // Destinos: varias áreas y/o roles de la directiva, o una persona (personArea = área de esa persona)
+  const [dest, setDest] = useState<{ areaIds: string[]; roles: string[] }>({ areaIds: [], roles: [] });
+  const [personArea, setPersonArea] = useState("");
   const approval = type === "aprobacion";
-  // VP y Chief of Staff tienen el mismo rango y van primero; Presidencia, después de consultarlo con ellas
-  const ORDER = ["vicepresidencia", "chief_of_staff", "presidencia"];
-  const orderedRoles = [...targets.roles].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
-  const approvalRoles = orderedRoles;
+  const roles = [...targets.roles].sort((a, b) => DIRECTIVA_ORDER.indexOf(a) - DIRECTIVA_ORDER.indexOf(b));
   const types = (Object.keys(REQUEST_TYPE) as (keyof typeof REQUEST_TYPE)[]).filter(
-    (t) => t !== "aprobacion" || approvalRoles.length > 0
+    (t) => t !== "aprobacion" || roles.length > 0
   );
-  const roles = approval ? approvalRoles : orderedRoles;
-  const peopleGroup = target.startsWith("people:") ? targets.people.find((g) => `people:${g.areaId}` === target) : null;
+  const peopleGroup = personArea ? targets.people.find((g) => g.areaId === personArea) : null;
   const nothing = targets.areas.length === 0 && targets.roles.length === 0 && targets.people.length === 0;
 
   if (nothing)
@@ -55,7 +49,7 @@ export function RequestForm({
     );
 
   return (
-    <form action={action} className="card space-y-5 p-5 sm:p-6">
+    <form action={action} className="card space-y-5 p-4 sm:p-6">
       <div>
         <p className="label">Tipo</p>
         <div className="flex flex-wrap gap-2">
@@ -68,7 +62,11 @@ export function RequestForm({
                 checked={type === t}
                 onChange={() => {
                   setType(t);
-                  if (t === "aprobacion") setTarget(`role:${approvalRoles[0]}`);
+                  if (t === "aprobacion") {
+                    // Las propuestas solo van a la directiva
+                    setPersonArea("");
+                    setDest((d) => ({ areaIds: [], roles: d.roles.length ? d.roles : roles.slice(0, 1) }));
+                  }
                 }}
                 className="peer sr-only"
               />
@@ -80,7 +78,7 @@ export function RequestForm({
         </div>
         {approval && (
           <p className="mt-2 text-xs text-zinc-500">
-            Las propuestas para aprobación van a Vicepresidencia o Chief of Staff. A Presidencia, solo después de haberlo
+            Las propuestas para aprobación van a Vicepresidencia y/o Chief of Staff. A Presidencia, solo después de haberlo
             consultado con ellas.
           </p>
         )}
@@ -102,37 +100,52 @@ export function RequestForm({
           </select>
         </div>
         <div>
-          <label className="label" htmlFor="target">Para</label>
-          <select id="target" name="target" required value={target} onChange={(e) => setTarget(e.target.value)} className="field">
-            <option value="" disabled>Elige el destino…</option>
-            {roles.length > 0 && (
-              <optgroup label="Directiva">
-                {roles.map((r) => (
-                  <option key={r} value={`role:${r}`}>
-                    {ROLE_NAMES[r] ?? r}
-                    {approval && r === "presidencia" ? " (consultado antes con VP o Chief of Staff)" : ""}
-                  </option>
-                ))}
-              </optgroup>
-            )}
-            {!approval && targets.areas.length > 0 && (
-              <optgroup label="Áreas · llega a su líder y sublíder">
-                {targets.areas.map((a) => (
-                  <option key={a.id} value={`area:${a.id}`}>{a.name}</option>
-                ))}
-              </optgroup>
-            )}
-            {!approval && targets.people.length > 0 && (
-              <optgroup label="Una persona de mi área">
-                {targets.people.map((g) => (
-                  <option key={g.areaId} value={`people:${g.areaId}`}>Alguien de {g.areaName}</option>
-                ))}
-              </optgroup>
-            )}
-          </select>
+          <label className="label" htmlFor="dueDate">¿Para cuándo?</label>
+          <input id="dueDate" type="date" name="dueDate" className="field" />
         </div>
+      </div>
+
+      <div>
+        <p className="label">Para</p>
+        <p className="-mt-1 mb-2 text-xs text-zinc-500">
+          {approval
+            ? "Puedes elegir a varias personas de la directiva."
+            : "Puedes elegir varias áreas y personas de la directiva a la vez: será una sola solicitud con un mismo seguimiento. A un área le llega a su líder y sublíder."}
+        </p>
+        <RecipientPicker
+          areas={approval ? [] : targets.areas}
+          roles={roles}
+          areaIds={dest.areaIds}
+          selectedRoles={dest.roles}
+          areaName="toAreaIds"
+          roleName="toRoles"
+          onChange={(next) => {
+            setDest(next);
+            setPersonArea("");
+          }}
+        />
+        {!approval && targets.people.length > 0 && (
+          <div className="mt-3">
+            <p className="mb-1.5 text-xs font-medium tracking-wide text-zinc-500 uppercase">O a una persona de mi área</p>
+            <div className="flex flex-wrap gap-2">
+              {targets.people.map((g) => (
+                <Pill
+                  key={g.areaId}
+                  checked={personArea === g.areaId}
+                  onToggle={() => {
+                    setPersonArea(personArea === g.areaId ? "" : g.areaId);
+                    setDest({ areaIds: [], roles: [] });
+                  }}
+                >
+                  Alguien de {g.areaName}
+                </Pill>
+              ))}
+            </div>
+          </div>
+        )}
         {peopleGroup && (
-          <div>
+          <div className="mt-3 sm:w-1/2">
+            <input type="hidden" name="personAreaId" value={peopleGroup.areaId} />
             <label className="label" htmlFor="toUserId">Persona</label>
             <select id="toUserId" name="toUserId" required defaultValue="" key={peopleGroup.areaId} className="field">
               <option value="" disabled>Elige a la persona…</option>
@@ -142,21 +155,17 @@ export function RequestForm({
             </select>
           </div>
         )}
-        <div>
-          <label className="label" htmlFor="dueDate">¿Para cuándo?</label>
-          <input id="dueDate" type="date" name="dueDate" className="field" />
-        </div>
       </div>
 
       <div>
         <label className="label" htmlFor="description">Detalle</label>
-        <textarea id="description" name="description" rows={5} className="field" placeholder="Contexto, qué necesitan, fechas, enlaces…" />
+        <RichTextEditor id="description" name="description" placeholder="Contexto, qué necesitan, fechas, enlaces…" minHeight={130} />
       </div>
 
       <FormError message={state?.error} />
-      <div className="flex justify-end gap-2">
-        <Link href="/solicitudes" className="rounded-lg px-4 py-2 text-sm font-medium text-zinc-600 hover:bg-zinc-100">Cancelar</Link>
-        <SubmitButton pendingText="Enviando…">Enviar solicitud</SubmitButton>
+      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <Link href="/solicitudes" className="rounded-lg px-4 py-2 text-center text-sm font-medium text-zinc-600 hover:bg-zinc-100">Cancelar</Link>
+        <SubmitButton pendingText="Enviando…" className="w-full sm:w-auto">Enviar solicitud</SubmitButton>
       </div>
     </form>
   );
@@ -173,25 +182,30 @@ export function RequestUpdateForm({
 }) {
   const [state, action] = useActionState(updateRequest, undefined);
   const ref = useRef<HTMLFormElement>(null);
+  // Al enviar, se vacía el formulario (el editor se vuelve a crear con otra key)
+  const [round, setRound] = useState(0);
   useEffect(() => {
-    if (state?.ok) ref.current?.reset();
+    if (state?.ok) {
+      ref.current?.reset();
+      setRound((n) => n + 1);
+    }
   }, [state]);
   return (
     <form ref={ref} action={action} className="space-y-3">
       <input type="hidden" name="requestId" value={requestId} />
-      <textarea name="content" rows={3} className="field" placeholder="Escribe una actualización o comentario…" />
+      <RichTextEditor key={round} name="content" placeholder="Escribe una actualización o comentario…" minHeight={80} />
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
         {statusOptions.length > 0 && (
-          <select name="status" defaultValue="" className="field sm:w-60">
+          <select name="status" defaultValue="" aria-label="Estado" className="field sm:w-64">
             <option value="">Sin cambio de estado ({REQUEST_STATUS[currentStatus].label})</option>
             {statusOptions.filter((s) => s !== currentStatus).map((s) => (
               <option key={s} value={s}>Marcar como: {REQUEST_STATUS[s].label}</option>
             ))}
           </select>
         )}
-        <div className="flex items-center gap-3 sm:ml-auto">
+        <div className="flex flex-col gap-2 sm:ml-auto sm:flex-row sm:items-center sm:gap-3">
           {state?.error && <span className="text-sm text-red-600">{state.error}</span>}
-          <SubmitButton pendingText="Guardando…">Enviar</SubmitButton>
+          <SubmitButton pendingText="Guardando…" className="w-full sm:w-auto">Enviar</SubmitButton>
         </div>
       </div>
     </form>

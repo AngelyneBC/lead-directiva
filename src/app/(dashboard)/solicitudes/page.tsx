@@ -18,8 +18,8 @@ export default async function RequestsPage({ searchParams }: { searchParams: Pro
   const received = all.filter(
     (r) =>
       r.toUserId === user.id ||
-      (r.toAreaId && user.leadAreaIds.includes(r.toAreaId)) ||
-      (r.toRole && user.roles.some((x) => x.role === r.toRole))
+      r.toAreaIds.some((a) => user.leadAreaIds.includes(a)) ||
+      r.toRoles.some((role) => user.roles.some((x) => x.role === role))
   );
   const approvals = all.filter((r) => r.type === "aprobacion");
 
@@ -37,7 +37,7 @@ export default async function RequestsPage({ searchParams }: { searchParams: Pro
     <div>
       <PageHeader
         title="Solicitudes"
-        description="Pide apoyo, difusión o colaboración a un área, a la directiva o a una persona de tu área."
+        description="Pide apoyo, difusión o colaboración a una o varias áreas, a la directiva o a una persona de tu área."
         actions={
           <ButtonLink href="/solicitudes/nueva">
             <Plus className="size-4" /> Nueva solicitud

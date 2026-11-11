@@ -276,11 +276,24 @@ export function canCreateTaskIn(user: SessionUser, areaId: string | null) {
 type RequestLike = {
   createdBy: string | null;
   fromAreaId: string | null;
-  toAreaId: string | null;
-  toRole: UserRole | null;
+  /** Destino antiguo (un solo área o rol) */
+  toAreaId?: string | null;
+  toRole?: UserRole | null;
+  toAreaIds?: string[] | null;
+  toRoles?: UserRole[] | null;
   /** Solicitud dirigida a una persona */
   toUserId?: string | null;
 };
+
+const uniq = <T,>(xs: T[]) => [...new Set(xs)];
+
+/** Áreas y roles de la directiva a los que va una solicitud (junta el formato antiguo y el nuevo) */
+export function requestDestinations(r: RequestLike) {
+  return {
+    areaIds: uniq([...(r.toAreaIds ?? []), ...(r.toAreaId ? [r.toAreaId] : [])]),
+    roles: uniq([...(r.toRoles ?? []), ...(r.toRole ? [r.toRole] : [])]),
+  };
+}
 
 /** Roles de la directiva a los que líderes y sublíderes pueden enviar solicitudes */
 export const REQUEST_ROLES: UserRole[] = ["presidencia", "vicepresidencia", "chief_of_staff"];
@@ -337,13 +350,15 @@ export function canRequestToPerson(
 
 export function canViewRequest(user: SessionUser, r: RequestLike) {
   // Una voluntaria solo ve las que envió o las que van dirigidas a ella; las de un área no le llegan
+  const dest = requestDestinations(r);
   return (
     user.isDirectiva ||
     can(user, "approve") ||
     r.createdBy === user.id ||
     (!!r.toUserId && r.toUserId === user.id) ||
     (!!r.fromAreaId && user.leadAreaIds.includes(r.fromAreaId)) ||
-    (!!r.toAreaId && user.leadAreaIds.includes(r.toAreaId))
+    dest.areaIds.some((a) => user.leadAreaIds.includes(a)) ||
+    dest.roles.some((role) => hasRole(user, role))
   );
 }
 
@@ -351,26 +366,50 @@ export function canViewRequest(user: SessionUser, r: RequestLike) {
 export function canRespondRequest(user: SessionUser, r: RequestLike) {
   if (user.isAdmin) return true;
   if (r.toUserId) return r.toUserId === user.id;
-  if (r.toRole) return hasRole(user, r.toRole);
-  // A un área: solo sus líderes y sublíderes
-  if (r.toAreaId) return user.leadAreaIds.includes(r.toAreaId);
-  return false;
+  // Cualquiera de los destinatarios puede responder. A un área: solo sus líderes y sublíderes
+  const dest = requestDestinations(r);
+  return dest.roles.some((role) => hasRole(user, role)) || dest.areaIds.some((a) => user.leadAreaIds.includes(a));
 }
 
 /* ───────────── Comunicados ───────────── */
 
-export function canViewAnnouncement(user: SessionUser, a: { areaId: string | null }) {
-  return !a.areaId || user.isDirectiva || user.areaIds.includes(a.areaId);
+type AnnouncementLike = {
+  /** Antiguo: un solo área */
+  areaId?: string | null;
+  areaIds?: string[] | null;
+  roles?: UserRole[] | null;
+  createdBy?: string | null;
+};
+
+/** Destinatarios de un comunicado. Sin áreas ni roles → toda la organización */
+export function announcementAudience(a: AnnouncementLike) {
+  const areaIds = uniq([...(a.areaIds ?? []), ...(a.areaId ? [a.areaId] : [])]);
+  const roles = uniq(a.roles ?? []);
+  return { areaIds, roles, orgWide: areaIds.length === 0 && roles.length === 0 };
+}
+
+export function canViewAnnouncement(user: SessionUser, a: AnnouncementLike) {
+  const aud = announcementAudience(a);
+  return (
+    aud.orgWide ||
+    user.isDirectiva ||
+    (!!a.createdBy && a.createdBy === user.id) ||
+    aud.areaIds.some((x) => user.areaIds.includes(x)) ||
+    aud.roles.some((role) => hasRole(user, role))
+  );
 }
 
 /**
  * Editar o eliminar un comunicado: Presidencia, Vicepresidencia y Chief of Staff (todos);
- * líderes y sublíderes (los de su área y los que publicaron); y quien lo publicó.
+ * quien lo publicó; y líderes y sublíderes cuando va solo a sus áreas.
  */
-export function canEditAnnouncement(user: SessionUser, a: { areaId: string | null; createdBy: string | null }) {
-  return (
-    user.isDirectiva ||
-    (!!a.areaId && user.leadAreaIds.includes(a.areaId)) ||
-    (a.createdBy === user.id && can(user, "announce"))
-  );
+export function canEditAnnouncement(user: SessionUser, a: AnnouncementLike) {
+  const aud = announcementAudience(a);
+  const onlyMyAreas = aud.roles.length === 0 && aud.areaIds.length > 0 && aud.areaIds.every((x) => user.leadAreaIds.includes(x));
+  return user.isDirectiva || onlyMyAreas || (a.createdBy === user.id && can(user, "announce"));
+}
+
+/** Cambiar a quién va un comunicado: la directiva y quien lo publicó */
+export function canChangeAnnouncementAudience(user: SessionUser, a: AnnouncementLike) {
+  return user.isDirectiva || a.createdBy === user.id;
 }

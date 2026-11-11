@@ -1,26 +1,49 @@
-import { pgTable, uuid, text, boolean, timestamp, date, index } from "drizzle-orm/pg-core";
-import { relations } from "drizzle-orm";
+import { pgTable, uuid, text, boolean, timestamp, date, index, primaryKey } from "drizzle-orm/pg-core";
+import { relations, sql } from "drizzle-orm";
 import { requestStatusEnum, requestTypeEnum, userRoleEnum } from "./enums";
 import { areas } from "./areas";
 import { users } from "./users";
 
-/** Comunicados. areaId = null → para toda la organización */
+/**
+ * Comunicados. Destinatarios: áreas (areaIds) y/o roles de la directiva (roles).
+ * Sin áreas ni roles → para toda la organización.
+ * body: HTML con formato (limpiado al guardar) o texto plano en los comunicados antiguos.
+ */
 export const announcements = pgTable("announcements", {
   id: uuid("id").primaryKey().defaultRandom(),
   title: text("title").notNull(),
   body: text("body").notNull(),
+  /** Antiguo: un solo área. Los comunicados nuevos usan areaIds. */
   areaId: uuid("area_id").references(() => areas.id, { onDelete: "cascade" }),
+  areaIds: uuid("area_ids").array().notNull().default(sql`'{}'::uuid[]`),
+  roles: userRoleEnum("roles").array().notNull().default(sql`'{}'::user_role[]`),
   pinned: boolean("pinned").notNull().default(false),
   createdBy: uuid("created_by").references(() => users.id),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** "Me gusta" en comunicados: una fila por persona y comunicado */
+export const announcementReactions = pgTable(
+  "announcement_reactions",
+  {
+    announcementId: uuid("announcement_id")
+      .notNull()
+      .references(() => announcements.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.announcementId, t.userId] })]
+);
+
 /**
  * Solicitudes entre áreas (apoyo, difusión, colaboración) y
  * propuestas enviadas a Presidencia / Vicepresidencia para aprobación.
- * Destino: toAreaId (un área → sus líderes y sublíderes), toRole (presidencia / vicepresidencia /
- * chief_of_staff) o toUserId (una persona).
+ * Destino: una o varias áreas (toAreaIds → sus líderes y sublíderes) y/o roles de la directiva
+ * (toRoles: presidencia / vicepresidencia / chief_of_staff), o una persona (toUserId).
+ * toAreaId y toRole son los campos antiguos (un solo destino); se siguen leyendo.
  */
 export const requests = pgTable(
   "requests",
@@ -33,6 +56,8 @@ export const requests = pgTable(
     fromAreaId: uuid("from_area_id").references(() => areas.id, { onDelete: "set null" }),
     toAreaId: uuid("to_area_id").references(() => areas.id, { onDelete: "set null" }),
     toRole: userRoleEnum("to_role"),
+    toAreaIds: uuid("to_area_ids").array().notNull().default(sql`'{}'::uuid[]`),
+    toRoles: userRoleEnum("to_roles").array().notNull().default(sql`'{}'::user_role[]`),
     /** Solicitud a una persona (voluntaria, líder o sublíder) */
     toUserId: uuid("to_user_id").references(() => users.id, { onDelete: "set null" }),
     dueDate: date("due_date"),

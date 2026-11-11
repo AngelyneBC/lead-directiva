@@ -1,42 +1,88 @@
 import { and, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
-import { activityLog, announcements, areas, notifications, users } from "@/db/schema";
-import { can, canEditAnnouncement, canViewAnnouncement, isOnlyMember, type SessionUser } from "@/lib/auth/permissions";
+import { activityLog, announcementReactions, announcements, areas, notifications, users } from "@/db/schema";
+import {
+  announcementAudience,
+  can,
+  canChangeAnnouncementAudience,
+  canEditAnnouncement,
+  canViewAnnouncement,
+  isOnlyMember,
+  type SessionUser,
+} from "@/lib/auth/permissions";
+import { getAreaLookup, recipientLabels } from "@/lib/queries/common";
 
 export async function getAnnouncements(user: SessionUser, opts: { limit?: number; q?: string } = {}) {
-  const rows = await db
-    .select({
-      id: announcements.id,
-      title: announcements.title,
-      body: announcements.body,
-      areaId: announcements.areaId,
-      pinned: announcements.pinned,
-      createdAt: announcements.createdAt,
-      createdBy: announcements.createdBy,
-      areaName: areas.name,
-      areaColor: areas.color,
-      authorName: users.fullName,
-      authorAvatar: users.avatarUrl,
-    })
-    .from(announcements)
-    .leftJoin(areas, eq(areas.id, announcements.areaId))
-    .leftJoin(users, eq(users.id, announcements.createdBy))
-    .where(
-      and(
-        opts.q ? or(ilike(announcements.title, `%${opts.q}%`), ilike(announcements.body, `%${opts.q}%`)) : undefined,
-        // Mismo criterio que canViewAnnouncement, pero en SQL para que el límite no esconda comunicados visibles
-        user.isDirectiva
-          ? undefined
-          : user.areaIds.length
-            ? or(isNull(announcements.areaId), inArray(announcements.areaId, user.areaIds))
-            : isNull(announcements.areaId)
+  const inList = (ids: string[]) => sql`array[${sql.join(ids.map((id) => sql`${id}`), sql`, `)}]::uuid[]`;
+  const [rows, lookup] = await Promise.all([
+    db
+      .select({
+        id: announcements.id,
+        title: announcements.title,
+        body: announcements.body,
+        areaId: announcements.areaId,
+        areaIds: announcements.areaIds,
+        roles: announcements.roles,
+        pinned: announcements.pinned,
+        createdAt: announcements.createdAt,
+        createdBy: announcements.createdBy,
+        authorName: users.fullName,
+        authorAvatar: users.avatarUrl,
+      })
+      .from(announcements)
+      .leftJoin(users, eq(users.id, announcements.createdBy))
+      .where(
+        and(
+          opts.q ? or(ilike(announcements.title, `%${opts.q}%`), ilike(announcements.body, `%${opts.q}%`)) : undefined,
+          // Mismo criterio que canViewAnnouncement, pero en SQL para que el límite no esconda comunicados visibles.
+          // Los roles que se pueden elegir son de la directiva, que ya ve todo.
+          user.isDirectiva
+            ? undefined
+            : or(
+                and(
+                  isNull(announcements.areaId),
+                  sql`cardinality(${announcements.areaIds}) = 0`,
+                  sql`cardinality(${announcements.roles}) = 0`
+                ),
+                eq(announcements.createdBy, user.id),
+                ...(user.areaIds.length
+                  ? [inArray(announcements.areaId, user.areaIds), sql`${announcements.areaIds} && ${inList(user.areaIds)}`]
+                  : [])
+              )
+        )
       )
-    )
-    .orderBy(desc(announcements.pinned), desc(announcements.createdAt))
-    .limit(opts.limit ?? 50);
-  return rows
-    .filter((a) => canViewAnnouncement(user, a))
-    .map((a) => ({ ...a, canEdit: canEditAnnouncement(user, a) }));
+      .orderBy(desc(announcements.pinned), desc(announcements.createdAt))
+      .limit(opts.limit ?? 50),
+    getAreaLookup(),
+  ]);
+  const visible = rows.filter((a) => canViewAnnouncement(user, a));
+
+  // "Me gusta": quiénes (en orden de llegada)
+  const likes = visible.length
+    ? await db
+        .select({ announcementId: announcementReactions.announcementId, userId: users.id, name: users.fullName })
+        .from(announcementReactions)
+        .innerJoin(users, eq(users.id, announcementReactions.userId))
+        .where(inArray(announcementReactions.announcementId, visible.map((a) => a.id)))
+        .orderBy(announcementReactions.createdAt)
+    : [];
+  const likesOf = new Map<string, { userId: string; name: string }[]>();
+  for (const l of likes) likesOf.set(l.announcementId, [...(likesOf.get(l.announcementId) ?? []), l]);
+
+  return visible.map((a) => {
+    const aud = announcementAudience(a);
+    const likers = likesOf.get(a.id) ?? [];
+    return {
+      ...a,
+      likers: likers.map((l) => l.name),
+      likedByMe: likers.some((l) => l.userId === user.id),
+      areaIds: aud.areaIds,
+      roles: aud.roles,
+      audience: recipientLabels(lookup, aud.areaIds, aud.roles),
+      canEdit: canEditAnnouncement(user, a),
+      canChangeAudience: canChangeAnnouncementAudience(user, a),
+    };
+  });
 }
 
 export async function getNotifications(userId: string, limit = 100) {

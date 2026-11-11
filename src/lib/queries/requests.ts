@@ -6,14 +6,14 @@ import {
   canRequestToPerson,
   canRespondRequest,
   canViewRequest,
+  requestDestinations,
   requestScope,
   type SessionUser,
 } from "@/lib/auth/permissions";
-import { getActiveAreas } from "@/lib/queries/common";
+import { getActiveAreas, getAreaLookup, recipientLabels, type Recipient } from "@/lib/queries/common";
 import type { UserRole } from "@/types";
 
 const fromArea = alias(areas, "from_area");
-const toArea = alias(areas, "to_area");
 const toUser = alias(users, "to_user");
 
 const listSelect = {
@@ -25,6 +25,8 @@ const listSelect = {
   fromAreaId: requests.fromAreaId,
   toAreaId: requests.toAreaId,
   toRole: requests.toRole,
+  toAreaIds: requests.toAreaIds,
+  toRoles: requests.toRoles,
   toUserId: requests.toUserId,
   toUserName: toUser.fullName,
   dueDate: requests.dueDate,
@@ -35,8 +37,6 @@ const listSelect = {
   decisionNote: requests.decisionNote,
   fromAreaName: fromArea.name,
   fromAreaColor: fromArea.color,
-  toAreaName: toArea.name,
-  toAreaColor: toArea.color,
   creatorName: users.fullName,
 };
 
@@ -45,23 +45,37 @@ function baseQuery() {
     .select(listSelect)
     .from(requests)
     .leftJoin(fromArea, eq(fromArea.id, requests.fromAreaId))
-    .leftJoin(toArea, eq(toArea.id, requests.toAreaId))
     .leftJoin(toUser, eq(toUser.id, requests.toUserId))
     .leftJoin(users, eq(users.id, requests.createdBy));
+}
+
+type Row = Awaited<ReturnType<typeof baseQuery>>[number];
+
+/** Une el destino antiguo y el nuevo, y agrega las etiquetas de destinatarios */
+function withDestinations(user: SessionUser, r: Row, lookup: Awaited<ReturnType<typeof getAreaLookup>>) {
+  const dest = requestDestinations(r);
+  const recipients: Recipient[] = r.toUserId
+    ? [{ key: r.toUserId, name: r.toUserName ?? "Persona", color: null }]
+    : recipientLabels(lookup, dest.areaIds, dest.roles);
+  return {
+    ...r,
+    toAreaIds: dest.areaIds,
+    toRoles: dest.roles,
+    recipients,
+    canRespond: canRespondRequest(user, r),
+  };
 }
 
 export type RequestItem = Awaited<ReturnType<typeof getVisibleRequests>>[number];
 
 export async function getVisibleRequests(user: SessionUser, q?: string) {
-  const rows = await (q
-    ? baseQuery().where(or(ilike(requests.title, `%${q}%`), ilike(requests.description, `%${q}%`)))
-    : baseQuery()
-  )
-    .orderBy(desc(requests.updatedAt))
-    .limit(q ? 30 : 300);
-  return rows
-    .filter((r) => canViewRequest(user, r))
-    .map((r) => ({ ...r, canRespond: canRespondRequest(user, r) }));
+  const [rows, lookup] = await Promise.all([
+    (q ? baseQuery().where(or(ilike(requests.title, `%${q}%`), ilike(requests.description, `%${q}%`))) : baseQuery())
+      .orderBy(desc(requests.updatedAt))
+      .limit(q ? 30 : 300),
+    getAreaLookup(),
+  ]);
+  return rows.filter((r) => canViewRequest(user, r)).map((r) => withDestinations(user, r, lookup));
 }
 
 const OPEN = ["pendiente", "en_proceso"];
@@ -73,7 +87,7 @@ export async function getRequestsToAttend(user: SessionUser) {
 }
 
 export async function getRequestDetail(user: SessionUser, id: string) {
-  const [r] = await baseQuery().where(eq(requests.id, id)).limit(1);
+  const [[r], lookup] = await Promise.all([baseQuery().where(eq(requests.id, id)).limit(1), getAreaLookup()]);
   if (!r || !canViewRequest(user, r)) return null;
   const timeline = await db
     .select({
@@ -88,7 +102,7 @@ export async function getRequestDetail(user: SessionUser, id: string) {
     .leftJoin(users, eq(users.id, requestComments.userId))
     .where(eq(requestComments.requestId, id))
     .orderBy(asc(requestComments.createdAt));
-  return { ...r, canRespond: canRespondRequest(user, r), timeline };
+  return { ...withDestinations(user, r, lookup), timeline };
 }
 
 

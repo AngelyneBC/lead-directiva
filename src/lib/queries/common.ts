@@ -2,7 +2,8 @@ import { cache } from "react";
 import { asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { areas, calendarAccess, calendars, userRoles, users } from "@/db/schema";
-import { calendarLevel, can, type AccessLevel, type SessionUser } from "@/lib/auth/permissions";
+import { calendarLevel, can, ROLE_LABELS, type AccessLevel, type SessionUser } from "@/lib/auth/permissions";
+import type { UserRole } from "@/types";
 
 export const DEFAULT_COLOR = "#6366F1";
 
@@ -15,6 +16,34 @@ export const getActiveAreas = cache(async (): Promise<AreaLite[]> => {
     .where(eq(areas.isActive, true))
     .orderBy(asc(areas.sortOrder), asc(areas.name));
 });
+
+/** Todas las áreas (también las inactivas) por id: para mostrar destinatarios guardados */
+export const getAreaLookup = cache(async () => {
+  const rows = await db
+    .select({ id: areas.id, name: areas.name, color: areas.color, sortOrder: areas.sortOrder })
+    .from(areas);
+  return new Map(rows.map((a) => [a.id, a]));
+});
+
+export type Recipient = { key: string; name: string; color: string | null };
+
+/** Etiquetas de destinatarios (áreas en su orden y luego roles de la directiva) */
+export function recipientLabels(
+  lookup: Awaited<ReturnType<typeof getAreaLookup>>,
+  areaIds: string[],
+  roles: UserRole[]
+): Recipient[] {
+  const areaItems = areaIds
+    .map((id) => lookup.get(id))
+    .filter((a): a is NonNullable<typeof a> => !!a)
+    .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name))
+    .map((a) => ({ key: a.id, name: a.name, color: a.color }));
+  const order: UserRole[] = ["presidencia", "vicepresidencia", "chief_of_staff"];
+  const roleItems = [...roles]
+    .sort((a, b) => order.indexOf(a) - order.indexOf(b))
+    .map((r) => ({ key: r, name: ROLE_LABELS[r], color: null }));
+  return [...roleItems, ...areaItems];
+}
 
 export type UserLite = {
   id: string;

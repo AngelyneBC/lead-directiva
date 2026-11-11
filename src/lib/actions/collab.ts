@@ -5,16 +5,24 @@ import { revalidatePath } from "next/cache";
 import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { announcements, attachments, notifications, requestComments, requests, userRoles, users } from "@/db/schema";
+import { announcementReactions, announcements, areas, attachments, notifications, requestComments, requests, userRoles, users } from "@/db/schema";
 import { actionUser } from "@/lib/auth/session";
-import { can, ROLE_LABELS } from "@/lib/auth/permissions";
+import {
+  announcementAudience,
+  can,
+  canChangeAnnouncementAudience,
+  REQUEST_ROLES,
+  requestDestinations,
+  ROLE_LABELS,
+} from "@/lib/auth/permissions";
+import { cleanRichText } from "@/lib/rich-text-server";
 import { getRequestTargets } from "@/lib/queries/requests";
 import { announcementAccess, requestAccess } from "@/lib/services/access";
 import { logActivity, notify } from "@/lib/services/activity";
 import { isValidKey } from "@/lib/dates";
 import { REQUEST_STATUS, REQUEST_TYPE } from "@/lib/labels";
 import type { UserRole } from "@/types";
-import { assert, errorMessage, optionalUuid, str, strOrNull, uuid, type ActionState } from "./_shared";
+import { assert, errorMessage, list, optionalUuid, str, uuid, uuidList, type ActionState } from "./_shared";
 
 /* ───────────── Destinatarios ───────────── */
 
@@ -27,17 +35,21 @@ async function usersWithRole(roles: UserRole[]) {
   return rows.map((r) => r.id);
 }
 
-async function leadsOf(areaId: string) {
+/** Líderes y sublíderes de una o varias áreas */
+async function leadsOf(areaIds: string | string[]) {
+  const ids = Array.isArray(areaIds) ? areaIds : [areaIds];
+  if (!ids.length) return [];
   const rows = await db
     .select({ id: userRoles.userId })
     .from(userRoles)
     .innerJoin(users, eq(users.id, userRoles.userId))
-    .where(and(eq(userRoles.areaId, areaId), inArray(userRoles.role, ["lider", "sublider"]), eq(users.isActive, true)));
+    .where(and(inArray(userRoles.areaId, ids), inArray(userRoles.role, ["lider", "sublider"]), eq(users.isActive, true)));
   return rows.map((r) => r.id);
 }
 
-async function membersOf(areaId: string | null) {
-  if (!areaId) {
+/** Destinatarios de un comunicado: toda la organización, o integrantes de las áreas + personas con esos roles */
+async function audienceMembers(areaIds: string[], roles: UserRole[]) {
+  if (!areaIds.length && !roles.length) {
     const rows = await db.select({ id: users.id }).from(users).where(eq(users.isActive, true));
     return rows.map((r) => r.id);
   }
@@ -48,10 +60,23 @@ async function membersOf(areaId: string | null) {
     .where(
       and(
         eq(users.isActive, true),
-        or(eq(userRoles.areaId, areaId), inArray(userRoles.role, ["admin", "presidencia", "vicepresidencia", "chief_of_staff"]))
+        or(
+          areaIds.length ? inArray(userRoles.areaId, areaIds) : undefined,
+          roles.length ? inArray(userRoles.role, roles) : undefined
+        )
       )
     );
-  return rows.map((r) => r.id);
+  return [...new Set(rows.map((r) => r.id))];
+}
+
+/** Áreas (que existen) y roles de la directiva elegidos en el formulario */
+async function pickAudience(fd: FormData, areaKey: string, roleKey: string) {
+  const roles = list(fd, roleKey).filter((r): r is UserRole => REQUEST_ROLES.includes(r as UserRole));
+  const wanted = uuidList(fd, areaKey);
+  const areaIds = wanted.length
+    ? (await db.select({ id: areas.id }).from(areas).where(inArray(areas.id, wanted))).map((a) => a.id)
+    : [];
+  return { areaIds, roles };
 }
 
 /* ───────────── Solicitudes ───────────── */
@@ -60,8 +85,9 @@ const requestSchema = z.object({
   title: z.string().min(3, "Escribe un título.").max(200),
   type: z.enum(["apoyo", "difusion", "colaboracion", "aprobacion", "otro"]),
   fromAreaId: optionalUuid,
-  target: z.string().min(1, "Elige a quién va dirigida."),
 });
+
+const APPROVAL_TARGETS = "Las propuestas para aprobación van a Vicepresidencia, Chief of Staff o Presidencia.";
 
 export async function createRequest(_prev: ActionState, fd: FormData): Promise<ActionState> {
   let id: string;
@@ -71,37 +97,42 @@ export async function createRequest(_prev: ActionState, fd: FormData): Promise<A
       title: str(fd, "title"),
       type: str(fd, "type"),
       fromAreaId: str(fd, "fromAreaId"),
-      target: str(fd, "target"),
     });
     if (data.fromAreaId) assert(user.isDirectiva || user.areaIds.includes(data.fromAreaId), "Solo puedes enviar desde tus áreas.");
+    const description = cleanRichText(str(fd, "description"));
 
     // Destinos permitidos según el rol de quien envía (ver requestScope en permissions.ts)
     const allowed = await getRequestTargets(user);
-    let toAreaId: string | null = null;
-    let toRole: UserRole | null = null;
+    let toAreaIds: string[] = [];
+    let toRoles: UserRole[] = [];
     let toUserId: string | null = null;
-    let toLabel = "";
-    if (data.target.startsWith("role:")) {
-      const role = data.target.slice(5) as UserRole;
-      assert(allowed.roles.includes(role), "No puedes enviar solicitudes a ese destinatario.");
-      toRole = role;
-      toLabel = ROLE_LABELS[role];
-    } else if (data.target.startsWith("people:")) {
-      const areaId = uuid.parse(data.target.slice(7));
+    const labels: string[] = [];
+
+    const personAreaId = str(fd, "personAreaId");
+    if (personAreaId) {
+      // A una persona (no se combina con otros destinos)
+      assert(data.type !== "aprobacion", APPROVAL_TARGETS);
       const personId = uuid.safeParse(str(fd, "toUserId"));
       assert(personId.success, "Elige a la persona.");
-      const person = allowed.people.find((g) => g.areaId === areaId)?.people.find((x) => x.id === personId.data);
+      const person = allowed.people.find((g) => g.areaId === personAreaId)?.people.find((x) => x.id === personId.data);
       assert(person, "No puedes enviar solicitudes a esa persona.");
-      assert(data.type !== "aprobacion", "Las propuestas para aprobación van a Vicepresidencia, Chief of Staff o Presidencia.");
       toUserId = person.id;
-      toLabel = person.name;
+      labels.push(person.name);
     } else {
-      const areaId = uuid.parse(data.target.replace(/^area:/, ""));
-      const area = allowed.areas.find((a) => a.id === areaId);
-      assert(area, "No puedes enviar solicitudes a esa área.");
-      assert(data.type !== "aprobacion", "Las propuestas para aprobación van a Vicepresidencia, Chief of Staff o Presidencia.");
-      toAreaId = area.id;
-      toLabel = area.name;
+      toRoles = list(fd, "toRoles") as UserRole[];
+      toAreaIds = uuidList(fd, "toAreaIds");
+      for (const role of toRoles) {
+        assert(allowed.roles.includes(role), "No puedes enviar solicitudes a ese destinatario.");
+        labels.push(ROLE_LABELS[role]);
+      }
+      if (data.type === "aprobacion") assert(toAreaIds.length === 0, APPROVAL_TARGETS);
+      for (const areaId of toAreaIds) {
+        const area = allowed.areas.find((a) => a.id === areaId);
+        assert(area, "No puedes enviar solicitudes a esa área.");
+        labels.push(area.name);
+      }
+      if (!toRoles.length && !toAreaIds.length)
+        return { error: data.type === "aprobacion" ? "Elige al menos a una persona de la directiva." : "Elige al menos un destinatario." };
     }
     const due = str(fd, "dueDate");
 
@@ -110,10 +141,10 @@ export async function createRequest(_prev: ActionState, fd: FormData): Promise<A
       .values({
         title: data.title,
         type: data.type,
-        description: strOrNull(fd, "description"),
+        description: description?.html ?? null,
         fromAreaId: data.fromAreaId,
-        toAreaId,
-        toRole,
+        toAreaIds,
+        toRoles,
         toUserId,
         dueDate: isValidKey(due) ? due : null,
         createdBy: user.id,
@@ -122,11 +153,12 @@ export async function createRequest(_prev: ActionState, fd: FormData): Promise<A
     id = r.id;
 
     // A un área: solo sus líderes y sublíderes (nunca las voluntarias).
-    // En solicitudes a un área o a la directiva, también se avisa a los líderes del área que la envía.
+    // En solicitudes a áreas o a la directiva, también se avisa a los líderes del área que la envía.
     const recipients = toUserId
       ? [toUserId]
       : [
-          ...(toRole ? await usersWithRole([toRole]) : await leadsOf(toAreaId!)),
+          ...(toRoles.length ? await usersWithRole(toRoles) : []),
+          ...(await leadsOf(toAreaIds)),
           ...(data.fromAreaId ? await leadsOf(data.fromAreaId) : []),
         ];
     await notify(
@@ -134,7 +166,7 @@ export async function createRequest(_prev: ActionState, fd: FormData): Promise<A
       {
         type: "request",
         title: `${data.type === "aprobacion" ? "Nueva propuesta para aprobación" : `Nueva solicitud de ${REQUEST_TYPE[data.type].toLowerCase()}`}: ${data.title}`,
-        body: `Enviada por ${user.fullName}`,
+        body: `Enviada por ${user.fullName}${labels.length > 1 ? ` · Para: ${labels.join(", ")}` : ""}`,
         link: `/solicitudes/${id}`,
       },
       user.id
@@ -144,7 +176,7 @@ export async function createRequest(_prev: ActionState, fd: FormData): Promise<A
       action: "created",
       entityType: "request",
       entityId: id,
-      summary: `envió la solicitud “${data.title}” a ${toLabel}`,
+      summary: `envió la solicitud “${data.title}” a ${labels.join(", ")}`,
       areaId: data.fromAreaId,
     });
   } catch (e) {
@@ -161,7 +193,7 @@ export async function updateRequest(_prev: ActionState, fd: FormData): Promise<A
   try {
     const user = await actionUser();
     const id = uuid.parse(str(fd, "requestId"));
-    const content = strOrNull(fd, "content");
+    const content = cleanRichText(str(fd, "content"));
     const statusRaw = str(fd, "status");
     const status = statusRaw ? statusSchema.parse(statusRaw) : null;
     const access = await requestAccess(user, id);
@@ -181,7 +213,7 @@ export async function updateRequest(_prev: ActionState, fd: FormData): Promise<A
     await db.insert(requestComments).values({
       requestId: id,
       userId: user.id,
-      content,
+      content: content?.html ?? null,
       statusChange: changed ? status : null,
     });
     if (changed) {
@@ -191,26 +223,27 @@ export async function updateRequest(_prev: ActionState, fd: FormData): Promise<A
         .set({
           status,
           updatedAt: new Date(),
-          ...(decided ? { decidedBy: user.id, decidedAt: new Date(), decisionNote: content } : {}),
+          ...(decided ? { decidedBy: user.id, decidedAt: new Date(), decisionNote: content?.html ?? null } : {}),
         })
         .where(eq(requests.id, id));
     } else {
       await db.update(requests).set({ updatedAt: new Date() }).where(eq(requests.id, id));
     }
 
+    const dest = requestDestinations(r);
     const interested = [
       r.createdBy,
       r.toUserId,
-      ...(r.toAreaId ? await leadsOf(r.toAreaId) : []),
+      ...(await leadsOf(dest.areaIds)),
       ...(r.fromAreaId && !r.toUserId ? await leadsOf(r.fromAreaId) : []),
-      ...(r.toRole ? await usersWithRole([r.toRole]) : []),
+      ...(dest.roles.length ? await usersWithRole(dest.roles) : []),
     ];
     await notify(
       interested,
       {
         type: "request",
         title: changed ? `“${r.title}”: ${REQUEST_STATUS[status!].label}` : `${user.fullName} comentó en “${r.title}”`,
-        body: content?.slice(0, 140),
+        body: content?.text.slice(0, 140),
         link: `/solicitudes/${id}`,
       },
       user.id
@@ -221,7 +254,7 @@ export async function updateRequest(_prev: ActionState, fd: FormData): Promise<A
       entityType: "request",
       entityId: id,
       summary: changed ? `marcó “${r.title}” como ${REQUEST_STATUS[status!].label.toLowerCase()}` : `comentó en “${r.title}”`,
-      areaId: r.toAreaId ?? r.fromAreaId,
+      areaId: dest.areaIds[0] ?? r.fromAreaId,
     });
     revalidatePath(`/solicitudes/${id}`);
     revalidatePath("/solicitudes");
@@ -258,33 +291,38 @@ export async function saveAnnouncement(_prev: ActionState, fd: FormData): Promis
     const id = str(fd, "id") || null;
     if (!id) assert(can(user, "announce"), "No tienes permiso para publicar comunicados.");
     const title = z.string().min(3, "Escribe un título.").max(200).parse(str(fd, "title"));
-    const body = z.string().min(3, "Escribe el contenido.").max(20000).parse(str(fd, "body"));
-    const areaId = optionalUuid.parse(str(fd, "areaId"));
+    const body = cleanRichText(str(fd, "body"));
+    if (!body || body.text.length < 3) return { error: "Escribe el contenido." };
+    if (body.html.length > 40000) return { error: "El comunicado es demasiado largo." };
+    let { areaIds, roles } = await pickAudience(fd, "areaIds", "roles");
     const pinned = fd.get("pinned") === "on";
 
     if (id) {
       const access = await announcementAccess(user, id);
       assert(access?.canEdit, "No puedes editar este comunicado.");
-      // Líderes y sublíderes: al editar, el comunicado queda en su área (o donde ya estaba)
-      if (!user.isDirectiva && areaId !== access.announcement.areaId)
-        assert(!!areaId && user.leadAreaIds.includes(areaId), "Solo puedes dirigirlo a tu área.");
-      await db.update(announcements).set({ title, body, areaId, pinned, updatedAt: new Date() }).where(eq(announcements.id, id));
+      // Solo la directiva y quien lo publicó pueden cambiar a quién va
+      if (!canChangeAnnouncementAudience(user, access.announcement))
+        ({ areaIds, roles } = announcementAudience(access.announcement));
+      await db
+        .update(announcements)
+        .set({ title, body: body.html, areaId: null, areaIds, roles, pinned, updatedAt: new Date() })
+        .where(eq(announcements.id, id));
       await logActivity({
         userId: user.id,
         action: "updated",
         entityType: "announcement",
         entityId: id,
         summary: `editó el comunicado “${title}”`,
-        areaId,
+        areaId: areaIds[0] ?? null,
       });
     } else {
       const [a] = await db
         .insert(announcements)
-        .values({ title, body, areaId, pinned, createdBy: user.id })
+        .values({ title, body: body.html, areaIds, roles, pinned, createdBy: user.id })
         .returning({ id: announcements.id });
       await notify(
-        await membersOf(areaId),
-        { type: "announcement", title: `Nuevo comunicado: ${title}`, body: body.slice(0, 140), link: `/comunicados#${a.id}` },
+        await audienceMembers(areaIds, roles),
+        { type: "announcement", title: `Nuevo comunicado: ${title}`, body: body.text.slice(0, 140), link: `/comunicados#${a.id}` },
         user.id
       );
       await logActivity({
@@ -293,7 +331,7 @@ export async function saveAnnouncement(_prev: ActionState, fd: FormData): Promis
         entityType: "announcement",
         entityId: a.id,
         summary: `publicó el comunicado “${title}”`,
-        areaId,
+        areaId: areaIds[0] ?? null,
       });
     }
     revalidatePath("/comunicados");
@@ -301,6 +339,26 @@ export async function saveAnnouncement(_prev: ActionState, fd: FormData): Promis
     return { ok: true };
   } catch (e) {
     return { error: errorMessage(e, "No se pudo publicar el comunicado.") };
+  }
+}
+
+/** Dar o quitar "me gusta" a un comunicado */
+export async function toggleAnnouncementLike(id: string, like: boolean): Promise<ActionState> {
+  try {
+    const user = await actionUser();
+    const access = await announcementAccess(user, uuid.parse(id));
+    assert(access?.canView, "No puedes ver este comunicado.");
+    if (like)
+      await db.insert(announcementReactions).values({ announcementId: id, userId: user.id }).onConflictDoNothing();
+    else
+      await db
+        .delete(announcementReactions)
+        .where(and(eq(announcementReactions.announcementId, id), eq(announcementReactions.userId, user.id)));
+    revalidatePath("/comunicados");
+    revalidatePath("/");
+    return { ok: true };
+  } catch (e) {
+    return { error: errorMessage(e, "No se pudo guardar tu reacción.") };
   }
 }
 
@@ -318,7 +376,7 @@ export async function deleteAnnouncement(id: string): Promise<ActionState> {
       entityType: "announcement",
       entityId: id,
       summary: `eliminó el comunicado “${access.announcement.title}”`,
-      areaId: access.announcement.areaId,
+      areaId: announcementAudience(access.announcement).areaIds[0] ?? null,
     });
     revalidatePath("/comunicados");
     revalidatePath("/");

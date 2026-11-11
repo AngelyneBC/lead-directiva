@@ -174,6 +174,24 @@ JOIN privados p ON p.name = n.name;
 ALTER TABLE requests ADD COLUMN IF NOT EXISTS to_user_id uuid REFERENCES users(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS requests_to_user_idx ON requests (to_user_id);
 
+-- Varios destinatarios: comunicados y solicitudes a varias áreas y/o roles de la directiva
+ALTER TABLE announcements ADD COLUMN IF NOT EXISTS area_ids uuid[]      NOT NULL DEFAULT '{}'::uuid[];
+ALTER TABLE announcements ADD COLUMN IF NOT EXISTS roles    user_role[] NOT NULL DEFAULT '{}'::user_role[];
+ALTER TABLE requests      ADD COLUMN IF NOT EXISTS to_area_ids uuid[]      NOT NULL DEFAULT '{}'::uuid[];
+ALTER TABLE requests      ADD COLUMN IF NOT EXISTS to_roles    user_role[] NOT NULL DEFAULT '{}'::user_role[];
+-- Copia el destino antiguo (un solo área / rol) a las listas nuevas
+UPDATE announcements SET area_ids = ARRAY[area_id] WHERE area_id IS NOT NULL AND cardinality(area_ids) = 0;
+UPDATE requests SET to_area_ids = ARRAY[to_area_id] WHERE to_area_id IS NOT NULL AND cardinality(to_area_ids) = 0;
+UPDATE requests SET to_roles = ARRAY[to_role] WHERE to_role IS NOT NULL AND cardinality(to_roles) = 0;
+
+-- "Me gusta" en comunicados
+CREATE TABLE IF NOT EXISTS announcement_reactions (
+  announcement_id uuid NOT NULL REFERENCES announcements(id) ON DELETE CASCADE,
+  user_id         uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (announcement_id, user_id)
+);
+
 COMMIT;
 
 -- 6. Comprobación (debe devolver 5 filas, una por tabla nueva) --------------
