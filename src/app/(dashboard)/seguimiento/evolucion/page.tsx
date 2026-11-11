@@ -1,3 +1,4 @@
+import { requireCapability } from "@/lib/auth/session";
 import { getAreaEvolution, getAreas, getCurrentCycle } from "@/lib/queries/seguimiento";
 import { cycleWeek, todayKey } from "@/lib/dates";
 import { AREA_STATUS } from "@/lib/labels";
@@ -11,6 +12,7 @@ export const dynamic = "force-dynamic";
 type Status = keyof typeof AREA_STATUS;
 
 export default async function EvolucionPage() {
+  await requireCapability("seguimiento");
   const [cycle, areas] = await Promise.all([getCurrentCycle(), getAreas()]);
   if (!cycle) return <NoCycle />;
 

@@ -12,7 +12,10 @@ export function middleware(req: NextRequest) {
     if (req.nextUrl.pathname !== "/") url.searchParams.set("callbackUrl", req.nextUrl.pathname + req.nextUrl.search);
     return NextResponse.redirect(url);
   }
-  return NextResponse.next();
+  // La ruta actual, para que el layout sepa en qué página está
+  const headers = new Headers(req.headers);
+  headers.set("x-pathname", req.nextUrl.pathname);
+  return NextResponse.next({ request: { headers } });
 }
 
 export const config = {

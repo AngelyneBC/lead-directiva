@@ -1,5 +1,6 @@
 import { cache } from "react";
 import { redirect, notFound } from "next/navigation";
+import { headers } from "next/headers";
 import { and, eq, isNull } from "drizzle-orm";
 import { auth } from "@/auth";
 import { db } from "@/db";
@@ -29,6 +30,7 @@ export async function loadSessionUser(id: string, authAt?: number): Promise<Sess
       avatarUrl: users.avatarUrl,
       isActive: users.isActive,
       passwordChangedAt: users.passwordChangedAt,
+      mustChangePassword: users.mustChangePassword,
     })
     .from(users)
     .where(eq(users.id, id))
@@ -45,7 +47,14 @@ export async function loadSessionUser(id: string, authAt?: number): Promise<Sess
   ]);
 
   return buildSessionUser(
-    { id: u.id, email: u.email, fullName: u.fullName, title: u.title, avatarUrl: u.avatarUrl },
+    {
+      id: u.id,
+      email: u.email,
+      fullName: u.fullName,
+      title: u.title,
+      avatarUrl: u.avatarUrl,
+      mustChangePassword: u.mustChangePassword,
+    },
     roles,
     overrides
   );
@@ -55,6 +64,8 @@ export async function loadSessionUser(id: string, authAt?: number): Promise<Sess
 export async function requireUser(): Promise<SessionUser> {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
+  // Contraseña temporal del admin: hasta cambiarla solo puede estar en "Mi cuenta"
+  if (user.mustChangePassword && (await headers()).get("x-pathname") !== "/cuenta") redirect("/cuenta");
   return user;
 }
 

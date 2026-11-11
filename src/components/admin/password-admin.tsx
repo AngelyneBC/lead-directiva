@@ -37,7 +37,7 @@ export function PasswordAdminCard({
           <p className="text-xs text-zinc-500">
             {hasPassword
               ? "Tiene contraseña: puede entrar con su correo y contraseña, o con Google."
-              : "Todavía no tiene contraseña: solo entra con Google. Puede crearla desde “¿Primera vez con contraseña?” al iniciar sesión, o puedes enviarle el enlace."}
+              : "Todavía no tiene contraseña: solo entra con Google. Puede crearla en “Mi cuenta”, o ponle una temporal arriba en este formulario."}
           </p>
           <p className="mt-1 text-xs text-zinc-400">Nadie, ni el administrador, puede ver su contraseña.</p>
         </div>

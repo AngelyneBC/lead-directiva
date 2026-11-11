@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { asc } from "drizzle-orm";
-import { UserPlus } from "lucide-react";
+import { KeyRound, UserPlus } from "lucide-react";
 import { db } from "@/db";
 import { userRoles, users } from "@/db/schema";
 import { requireCapability } from "@/lib/auth/session";
@@ -54,7 +54,14 @@ export default async function UsersAdminPage({ searchParams }: { searchParams: P
                   <Avatar name={u.fullName} src={u.avatarUrl} size={34} />
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium text-zinc-900">{u.fullName}</p>
-                    <p className="truncate text-xs text-zinc-500">{u.email}</p>
+                    <p className="flex items-center gap-1.5 truncate text-xs text-zinc-500">
+                      <span className="truncate">{u.email}</span>
+                      {u.passwordHash && (
+                        <span title={u.mustChangePassword ? "Contraseña temporal (aún no la cambia)" : "Tiene contraseña"}>
+                          <KeyRound className={`size-3.5 shrink-0 ${u.mustChangePassword ? "text-amber-500" : "text-zinc-400"}`} />
+                        </span>
+                      )}
+                    </p>
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-1.5">

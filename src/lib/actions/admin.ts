@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { and, eq, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
 import { z } from "zod";
+import { passwordProblem, setTemporaryPassword } from "@/lib/auth/password";
 import { db } from "@/db";
 import {
   announcements,
@@ -68,6 +69,11 @@ export async function saveUser(_prev: ActionState, fd: FormData): Promise<Action
     });
     if (roles.length === 0) return { error: "Asigna al menos un rol." };
 
+    // Contraseña temporal (opcional): se revisa antes de guardar nada
+    const tempPassword = String(fd.get("tempPassword") ?? "");
+    const tempProblem = tempPassword ? passwordProblem(tempPassword, data.email) : null;
+    if (tempProblem) return { error: `Contraseña temporal: ${tempProblem}` };
+
     const dup = await db
       .select({ id: users.id })
       .from(users)
@@ -88,6 +94,9 @@ export async function saveUser(_prev: ActionState, fd: FormData): Promise<Action
       id = u.id;
     }
     const userId = id!;
+
+    // Deberá cambiarla al entrar
+    if (tempPassword) await setTemporaryPassword(userId, data.email, tempPassword);
 
     await db.delete(userRoles).where(eq(userRoles.userId, userId));
     await db.insert(userRoles).values(roles.map((r) => ({ userId, role: r.role, areaId: r.areaId })));

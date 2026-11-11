@@ -193,10 +193,71 @@ export async function setPasswordWithToken(token: string, password: string): Pro
     .update(users)
     .set({
       passwordHash: await hashPassword(password),
+      mustChangePassword: false,
       ...(u?.passwordHash ? { passwordChangedAt: new Date() } : {}),
       updatedAt: new Date(),
     })
     .where(eq(users.id, t.userId));
   await db.delete(loginAttempts).where(and(eq(loginAttempts.kind, "login"), eq(loginAttempts.email, t.email.toLowerCase())));
   return { ok: true };
+}
+
+/**
+ * La persona (con sesión iniciada) crea o cambia su contraseña.
+ *  - Si ya tenía una, debe escribir la actual, y se cierran sus otras sesiones.
+ *  - Si entró con Google y no tenía, la crea sin más (Google ya confirmó que es ella).
+ * Devuelve `relogin: true` cuando hay que renovar la sesión actual.
+ */
+export async function setOwnPassword(
+  userId: string,
+  current: string,
+  password: string
+): Promise<{ error?: string; relogin?: boolean; email?: string }> {
+  const [u] = await db
+    .select({ email: users.email, passwordHash: users.passwordHash })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  if (!u) return { error: "Tu cuenta ya no existe." };
+  if (u.passwordHash) {
+    const ip = await clientIp();
+    const email = u.email.toLowerCase();
+    if (await isLoginBlocked(email, ip)) return { error: "Demasiados intentos fallidos. Espera 15 minutos." };
+    if (!(await verifyPassword(current, u.passwordHash))) {
+      await recordAttempt("login", email, ip, false);
+      return { error: "Tu contraseña actual no es correcta." };
+    }
+    if (current === password) return { error: "La nueva contraseña debe ser distinta de la actual." };
+  }
+  const problem = passwordProblem(password, u.email);
+  if (problem) return { error: problem };
+  await db
+    .update(users)
+    .set({
+      passwordHash: await hashPassword(password),
+      mustChangePassword: false,
+      ...(u.passwordHash ? { passwordChangedAt: new Date() } : {}),
+      updatedAt: new Date(),
+    })
+    .where(eq(users.id, userId));
+  return { relogin: !!u.passwordHash, email: u.email };
+}
+
+/** El admin pone una contraseña temporal: la persona deberá cambiarla al entrar */
+export async function setTemporaryPassword(userId: string, email: string, password: string): Promise<string | null> {
+  const problem = passwordProblem(password, email);
+  if (problem) return problem;
+  const [u] = await db.select({ passwordHash: users.passwordHash }).from(users).where(eq(users.id, userId)).limit(1);
+  await db
+    .update(users)
+    .set({
+      passwordHash: await hashPassword(password),
+      mustChangePassword: true,
+      // Si ya tenía contraseña, se cierran sus sesiones abiertas
+      ...(u?.passwordHash ? { passwordChangedAt: new Date() } : {}),
+      updatedAt: new Date(),
+    })
+    .where(eq(users.id, userId));
+  await db.delete(loginAttempts).where(and(eq(loginAttempts.kind, "login"), eq(loginAttempts.email, email.toLowerCase())));
+  return null;
 }

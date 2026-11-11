@@ -22,6 +22,8 @@ export const users = pgTable("users", {
   passwordHash: text("password_hash"),
   /** Último cambio de una contraseña existente: cierra las sesiones abiertas antes de esa fecha */
   passwordChangedAt: timestamp("password_changed_at", { withTimezone: true }),
+  /** Contraseña temporal puesta por el admin: debe cambiarla al entrar */
+  mustChangePassword: boolean("must_change_password").notNull().default(false),
   lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

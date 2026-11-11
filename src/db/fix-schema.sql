@@ -207,6 +207,7 @@ CREATE INDEX IF NOT EXISTS announcement_comments_ann_idx ON announcement_comment
 -- Inicio de sesión con correo + contraseña (además de Google)
 ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash       text;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS password_changed_at timestamptz;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password boolean NOT NULL DEFAULT false;
 CREATE TABLE IF NOT EXISTS password_tokens (
   id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,

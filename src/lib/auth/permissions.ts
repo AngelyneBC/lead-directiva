@@ -78,10 +78,19 @@ export type SessionUser = {
   isAdmin: boolean;
   /** Admin, Presidencia, Vicepresidencia (y Chief of Staff) */
   isDirectiva: boolean;
+  /** Entró con una contraseña temporal del admin: debe cambiarla */
+  mustChangePassword?: boolean;
 };
 
 export function buildSessionUser(
-  u: { id: string; email: string; fullName: string; title: string | null; avatarUrl: string | null },
+  u: {
+    id: string;
+    email: string;
+    fullName: string;
+    title: string | null;
+    avatarUrl: string | null;
+    mustChangePassword?: boolean;
+  },
   roles: { role: UserRole; areaId: string | null }[],
   overrides: { action: string; granted: boolean }[]
 ): SessionUser {

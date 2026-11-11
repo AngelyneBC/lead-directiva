@@ -121,11 +121,9 @@ export default async function LoginPage({
               <button className="w-full rounded-lg bg-zinc-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-zinc-800">
                 Entrar
               </button>
-              <p className="text-center text-xs text-zinc-500">
-                ¿Primera vez con contraseña?{" "}
-                <Link href="/login/contrasena" className="font-medium text-brand-600 hover:underline">
-                  Créala aquí
-                </Link>
+              <p className="text-center text-xs leading-relaxed text-zinc-500">
+                ¿Aún no tienes contraseña?{" "}
+                {hasGoogle ? "Entra con Google y créala en “Mi cuenta”, o pídele una temporal al administrador." : "Pídele una temporal al administrador."}
               </p>
             </form>
           )}

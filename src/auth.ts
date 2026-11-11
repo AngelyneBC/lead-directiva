@@ -150,6 +150,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       }
       // Cuándo inició sesión: si después cambió su contraseña, esta sesión deja de valer
       (session as { authAt?: number }).authAt = typeof token.authAt === "number" ? token.authAt : undefined;
+      // Sesión de dispositivo prestado (se mantiene al renovarla tras cambiar la contraseña)
+      (session as { short?: boolean }).short = typeof token.until === "number";
       return session;
     },
   },

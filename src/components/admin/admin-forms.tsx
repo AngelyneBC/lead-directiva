@@ -12,6 +12,7 @@ import {
   updateCalendar,
 } from "@/lib/actions/admin";
 import { SubmitButton } from "@/components/forms";
+import { PasswordField } from "@/components/auth/password-field";
 import { FormError } from "@/components/ui";
 import { AREA_ROLES, ASSIGNABLE_ROLES, CAPABILITIES, defaultCapsFor, ROLE_LABELS } from "@/lib/auth/permissions";
 import { ACCESS_LEVEL, PURGE_WEEKS } from "@/lib/labels";
@@ -46,7 +47,10 @@ export function UserForm({
         <div className="sm:col-span-2">
           <label className="label" htmlFor="email">Correo</label>
           <input id="email" name="email" type="email" required defaultValue={values.email} className="field" placeholder="nombre@correo.com" />
-          <p className="mt-1 text-xs text-zinc-500">Debe ser la cuenta de Google o Microsoft con la que entrará.</p>
+          <p className="mt-1 text-xs text-zinc-500">
+            Con este correo podrá entrar de dos formas: con su cuenta de Google (si es un Gmail o un correo que usa Google) o
+            con su contraseña.
+          </p>
         </div>
         <div>
           <label className="label" htmlFor="fullName">Nombre completo</label>
@@ -56,6 +60,20 @@ export function UserForm({
           <label className="label" htmlFor="title">Cargo (opcional)</label>
           <input id="title" name="title" defaultValue={values.title} className="field" placeholder="Ej. Directora de Marketing" />
         </div>
+      </div>
+
+      <div className="card p-5 sm:p-6">
+        <label className="label" htmlFor="tempPassword">
+          {values.id ? "Nueva contraseña temporal (opcional)" : "Contraseña temporal (opcional)"}
+        </label>
+        <div className="sm:w-80">
+          <PasswordField id="tempPassword" name="tempPassword" autoComplete="new-password" required={false} minLength={8} />
+        </div>
+        <p className="mt-1.5 text-xs text-zinc-500">
+          {values.id
+            ? "Déjala vacía para no cambiar nada. Si escribes una, reemplaza la que tenga: cierra sus sesiones abiertas y tendrá que elegir una nueva al entrar."
+            : "Déjala vacía si solo entrará con Google (después puede crear su contraseña en “Mi cuenta”). Si pones una, pásasela en persona: al entrar tendrá que cambiarla por una suya."}
+        </p>
       </div>
 
       <div className="card p-5 sm:p-6">

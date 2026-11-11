@@ -10,7 +10,9 @@ export function PasswordField({
   autoComplete,
   placeholder,
   minLength,
+  required = true,
 }: {
+  required?: boolean;
   id: string;
   name: string;
   autoComplete: "current-password" | "new-password";
@@ -24,7 +26,7 @@ export function PasswordField({
         id={id}
         name={name}
         type={show ? "text" : "password"}
-        required
+        required={required}
         minLength={minLength}
         maxLength={72}
         autoComplete={autoComplete}
