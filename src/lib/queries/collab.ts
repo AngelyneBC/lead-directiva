@@ -1,6 +1,6 @@
 import { and, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
-import { activityLog, announcementReactions, announcements, areas, notifications, users } from "@/db/schema";
+import { activityLog, announcementComments, announcementReactions, announcements, areas, notifications, users } from "@/db/schema";
 import {
   announcementAudience,
   can,
@@ -25,6 +25,7 @@ export async function getAnnouncements(user: SessionUser, opts: { limit?: number
         roles: announcements.roles,
         pinned: announcements.pinned,
         createdAt: announcements.createdAt,
+        updatedAt: announcements.updatedAt,
         createdBy: announcements.createdBy,
         authorName: users.fullName,
         authorAvatar: users.avatarUrl,
@@ -69,6 +70,26 @@ export async function getAnnouncements(user: SessionUser, opts: { limit?: number
   const likesOf = new Map<string, { userId: string; name: string }[]>();
   for (const l of likes) likesOf.set(l.announcementId, [...(likesOf.get(l.announcementId) ?? []), l]);
 
+  // Comentarios, del más antiguo al más nuevo
+  const comments = visible.length
+    ? await db
+        .select({
+          id: announcementComments.id,
+          announcementId: announcementComments.announcementId,
+          userId: announcementComments.userId,
+          content: announcementComments.content,
+          createdAt: announcementComments.createdAt,
+          updatedAt: announcementComments.updatedAt,
+          authorName: users.fullName,
+        })
+        .from(announcementComments)
+        .leftJoin(users, eq(users.id, announcementComments.userId))
+        .where(inArray(announcementComments.announcementId, visible.map((a) => a.id)))
+        .orderBy(announcementComments.createdAt)
+    : [];
+  const commentsOf = new Map<string, typeof comments>();
+  for (const c of comments) commentsOf.set(c.announcementId, [...(commentsOf.get(c.announcementId) ?? []), c]);
+
   return visible.map((a) => {
     const aud = announcementAudience(a);
     const likers = likesOf.get(a.id) ?? [];
@@ -76,6 +97,18 @@ export async function getAnnouncements(user: SessionUser, opts: { limit?: number
       ...a,
       likers: likers.map((l) => l.name),
       likedByMe: likers.some((l) => l.userId === user.id),
+      // Se guardó una edición después de publicarlo (margen de 1 s)
+      edited: a.updatedAt.getTime() - a.createdAt.getTime() > 1000,
+      comments: (commentsOf.get(a.id) ?? []).map((c) => ({
+        id: c.id,
+        authorName: c.authorName ?? "Alguien",
+        content: c.content,
+        createdAt: c.createdAt,
+        editedAt: c.updatedAt,
+        // Solo quien lo escribió lo edita; lo borra quien lo escribió o la directiva (y el admin)
+        canEdit: c.userId === user.id,
+        canDelete: c.userId === user.id || user.isDirectiva,
+      })),
       areaIds: aud.areaIds,
       roles: aud.roles,
       audience: recipientLabels(lookup, aud.areaIds, aud.roles),

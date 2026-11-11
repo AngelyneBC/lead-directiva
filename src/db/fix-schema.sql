@@ -192,6 +192,18 @@ CREATE TABLE IF NOT EXISTS announcement_reactions (
   PRIMARY KEY (announcement_id, user_id)
 );
 
+-- Comentarios en comunicados
+CREATE TABLE IF NOT EXISTS announcement_comments (
+  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  announcement_id uuid NOT NULL REFERENCES announcements(id) ON DELETE CASCADE,
+  user_id         uuid REFERENCES users(id) ON DELETE SET NULL,
+  content         text NOT NULL,
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  updated_at      timestamptz
+);
+ALTER TABLE announcement_comments ADD COLUMN IF NOT EXISTS updated_at timestamptz;
+CREATE INDEX IF NOT EXISTS announcement_comments_ann_idx ON announcement_comments (announcement_id, created_at);
+
 -- Inicio de sesión con correo + contraseña (además de Google)
 ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash       text;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS password_changed_at timestamptz;

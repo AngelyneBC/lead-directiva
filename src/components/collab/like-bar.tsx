@@ -1,6 +1,6 @@
 "use client";
 
-import { useOptimistic, useState, useTransition } from "react";
+import { useOptimistic, useState, useTransition, type ReactNode } from "react";
 import { Heart } from "lucide-react";
 import { toggleAnnouncementLike } from "@/lib/actions/collab";
 import { cn } from "@/lib/utils";
@@ -11,7 +11,13 @@ export function LikeBar({
   liked,
   likers,
   myName,
+  actions,
+  children,
 }: {
+  /** Botones extra en la misma fila (ej. comentarios) */
+  actions?: ReactNode;
+  /** Contenido debajo de la fila (ej. la lista de comentarios) */
+  children?: ReactNode;
   announcementId: string;
   liked: boolean;
   /** Nombres, en orden de llegada */
@@ -67,6 +73,7 @@ export function LikeBar({
           <Heart className={cn("size-4 transition-transform", state.liked && "scale-110 fill-current")} />
           {count > 0 ? count : "Me gusta"}
         </button>
+        {actions}
         {summary && (
           <button
             type="button"
@@ -88,6 +95,7 @@ export function LikeBar({
           ))}
         </ul>
       )}
+      {children}
     </div>
   );
 }

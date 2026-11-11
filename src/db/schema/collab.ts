@@ -38,6 +38,23 @@ export const announcementReactions = pgTable(
   (t) => [primaryKey({ columns: [t.announcementId, t.userId] })]
 );
 
+/** Comentarios en comunicados (content: HTML con formato, limpiado al guardar) */
+export const announcementComments = pgTable(
+  "announcement_comments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    announcementId: uuid("announcement_id")
+      .notNull()
+      .references(() => announcements.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    content: text("content").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Última edición (null = nunca se editó) */
+    updatedAt: timestamp("updated_at", { withTimezone: true }),
+  },
+  (t) => [index("announcement_comments_ann_idx").on(t.announcementId, t.createdAt)]
+);
+
 /**
  * Solicitudes entre áreas (apoyo, difusión, colaboración) y
  * propuestas enviadas a Presidencia / Vicepresidencia para aprobación.

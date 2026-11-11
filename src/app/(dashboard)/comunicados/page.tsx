@@ -7,7 +7,7 @@ import { deleteAnnouncement } from "@/lib/actions/collab";
 import { formatDateTime } from "@/lib/dates";
 import { renderRichText } from "@/lib/rich-text-server";
 import { AnnouncementContent, AnnouncementForm } from "@/components/collab/announcement-form";
-import { LikeBar } from "@/components/collab/like-bar";
+import { AnnouncementFooter } from "@/components/collab/announcement-footer";
 import { ActionButton } from "@/components/forms";
 import { Avatar, Badge, Card, EmptyState, PageHeader } from "@/components/ui";
 
@@ -35,7 +35,14 @@ export default async function AnnouncementsPage() {
                 <Avatar name={a.authorName ?? "?"} src={a.authorAvatar} size={34} />
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium text-zinc-900">{a.authorName ?? "—"}</p>
-                  <p className="text-xs text-zinc-500">{formatDateTime(a.createdAt)}</p>
+                  <p className="text-xs text-zinc-500">
+                    {formatDateTime(a.createdAt)}
+                    {a.edited && (
+                      <span className="ml-1 text-zinc-400" title={`Editado el ${formatDateTime(a.updatedAt)}`}>
+                        (editado)
+                      </span>
+                    )}
+                  </p>
                 </div>
                 {a.pinned && (
                   <Badge className="bg-amber-50 text-amber-700">
@@ -77,7 +84,21 @@ export default async function AnnouncementsPage() {
                 ]}
                 roles={roles}
               />
-              <LikeBar announcementId={a.id} liked={a.likedByMe} likers={a.likers} myName={user.fullName} />
+              <AnnouncementFooter
+                announcementId={a.id}
+                liked={a.likedByMe}
+                likers={a.likers}
+                myName={user.fullName}
+                comments={a.comments.map((c) => ({
+                  id: c.id,
+                  authorName: c.authorName,
+                  date: formatDateTime(c.createdAt),
+                  html: renderRichText(c.content),
+                  raw: c.canEdit ? c.content : null,
+                  editedAt: c.editedAt ? formatDateTime(c.editedAt) : null,
+                  canDelete: c.canDelete,
+                }))}
+              />
             </Card>
           ))
         )}

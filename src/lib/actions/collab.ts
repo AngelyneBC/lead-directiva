@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { announcementReactions, announcements, areas, attachments, notifications, requestComments, requests, userRoles, users } from "@/db/schema";
+import { announcementComments, announcementReactions, announcements, areas, attachments, notifications, requestComments, requests, userRoles, users } from "@/db/schema";
 import { actionUser } from "@/lib/auth/session";
 import {
   announcementAudience,
@@ -16,6 +16,7 @@ import {
   ROLE_LABELS,
 } from "@/lib/auth/permissions";
 import { cleanRichText } from "@/lib/rich-text-server";
+import { isRichHtml, richToPlain } from "@/lib/rich-text";
 import { getRequestTargets } from "@/lib/queries/requests";
 import { announcementAccess, requestAccess } from "@/lib/services/access";
 import { logActivity, notify } from "@/lib/services/activity";
@@ -285,6 +286,14 @@ export async function deleteRequest(id: string): Promise<ActionState> {
 
 /* ───────────── Comunicados ───────────── */
 
+/** ¿Cambió el título o el texto? (un comunicado antiguo en texto plano se compara por su texto) */
+function textChanged(old: { title: string; body: string }, title: string, body: { html: string; text: string }) {
+  if (old.title !== title) return true;
+  if (isRichHtml(old.body)) return old.body !== body.html;
+  const words = (t: string) => richToPlain(t).replace(/\s+/g, " ").trim();
+  return words(old.body) !== words(body.html);
+}
+
 export async function saveAnnouncement(_prev: ActionState, fd: FormData): Promise<ActionState> {
   try {
     const user = await actionUser();
@@ -305,7 +314,16 @@ export async function saveAnnouncement(_prev: ActionState, fd: FormData): Promis
         ({ areaIds, roles } = announcementAudience(access.announcement));
       await db
         .update(announcements)
-        .set({ title, body: body.html, areaId: null, areaIds, roles, pinned, updatedAt: new Date() })
+        .set({
+          title,
+          body: body.html,
+          areaId: null,
+          areaIds,
+          roles,
+          pinned,
+          // "(editado)" solo cuando cambia el título o el texto (no al fijarlo o cambiar destinatarios)
+          ...(textChanged(access.announcement, title, body) ? { updatedAt: new Date() } : {}),
+        })
         .where(eq(announcements.id, id));
       await logActivity({
         userId: user.id,
@@ -339,6 +357,84 @@ export async function saveAnnouncement(_prev: ActionState, fd: FormData): Promis
     return { ok: true };
   } catch (e) {
     return { error: errorMessage(e, "No se pudo publicar el comunicado.") };
+  }
+}
+
+/** Comentar un comunicado: cualquiera que pueda verlo */
+export async function addAnnouncementComment(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  try {
+    const user = await actionUser();
+    const id = uuid.parse(str(fd, "announcementId"));
+    const access = await announcementAccess(user, id);
+    assert(access?.canView, "No puedes ver este comunicado.");
+    const content = cleanRichText(str(fd, "content"));
+    if (!content) return { error: "Escribe tu comentario." };
+    if (content.html.length > 10000) return { error: "El comentario es demasiado largo." };
+    await db.insert(announcementComments).values({ announcementId: id, userId: user.id, content: content.html });
+    // Aviso a quien publicó el comunicado (no a quien comenta)
+    if (access.announcement.createdBy)
+      await notify(
+        [access.announcement.createdBy],
+        {
+          type: "announcement",
+          title: `${user.fullName} comentó en “${access.announcement.title}”`,
+          body: content.text.slice(0, 140),
+          link: `/comunicados#${id}`,
+        },
+        user.id
+      );
+    revalidatePath("/comunicados");
+    return { ok: true };
+  } catch (e) {
+    return { error: errorMessage(e, "No se pudo publicar el comentario.") };
+  }
+}
+
+/** Editar un comentario: solo quien lo escribió */
+export async function editAnnouncementComment(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  try {
+    const user = await actionUser();
+    const id = uuid.parse(str(fd, "commentId"));
+    const [c] = await db
+      .select({ userId: announcementComments.userId, content: announcementComments.content })
+      .from(announcementComments)
+      .where(eq(announcementComments.id, id))
+      .limit(1);
+    if (!c) return { error: "El comentario ya no existe." };
+    assert(c.userId === user.id, "Solo puedes editar tus comentarios.");
+    const content = cleanRichText(str(fd, "content"));
+    if (!content) return { error: "Escribe tu comentario." };
+    if (content.html.length > 10000) return { error: "El comentario es demasiado largo." };
+    // Sin cambios: no se marca como editado
+    if (content.html !== c.content)
+      await db
+        .update(announcementComments)
+        .set({ content: content.html, updatedAt: new Date() })
+        .where(eq(announcementComments.id, id));
+    revalidatePath("/comunicados");
+    return { ok: true };
+  } catch (e) {
+    return { error: errorMessage(e, "No se pudo guardar el comentario.") };
+  }
+}
+
+/** Borrar un comentario: quien lo escribió, o la directiva / admin */
+export async function deleteAnnouncementComment(commentId: string): Promise<ActionState> {
+  try {
+    const user = await actionUser();
+    const id = uuid.parse(commentId);
+    const [c] = await db
+      .select({ userId: announcementComments.userId })
+      .from(announcementComments)
+      .where(eq(announcementComments.id, id))
+      .limit(1);
+    if (!c) return { ok: true };
+    assert(c.userId === user.id || user.isDirectiva, "Solo puedes borrar tus comentarios.");
+    await db.delete(announcementComments).where(eq(announcementComments.id, id));
+    revalidatePath("/comunicados");
+    return { ok: true };
+  } catch (e) {
+    return { error: errorMessage(e, "No se pudo borrar el comentario.") };
   }
 }
 
