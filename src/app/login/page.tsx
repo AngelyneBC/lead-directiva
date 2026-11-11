@@ -1,7 +1,10 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
-import { AuthError } from "next-auth";
-import { signIn, devLoginEnabled, enabledProviders } from "@/auth";
+import { AuthError, CredentialsSignin } from "next-auth";
+import { signIn, devLoginEnabled, enabledProviders, passwordLoginEnabled } from "@/auth";
 import { getCurrentUser } from "@/lib/auth/session";
+import { SHORT_SESSION_HOURS } from "@/lib/auth/password";
+import { PasswordField } from "@/components/auth/password-field";
 
 export const metadata = { title: "Iniciar sesión" };
 
@@ -9,6 +12,8 @@ const ERRORS: Record<string, string> = {
   AccessDenied:
     "Este correo no tiene acceso. Pide al administrador que registre tu correo en la plataforma.",
   CredentialsSignin: "No se pudo iniciar sesión con ese correo.",
+  BadPassword: "Correo o contraseña incorrectos.",
+  TooMany: "Demasiados intentos fallidos. Espera 15 minutos o recupera tu contraseña.",
   Configuration: "Error de configuración del inicio de sesión. Avisa al administrador.",
 };
 
@@ -19,15 +24,33 @@ function safeCallback(v?: string) {
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; callbackUrl?: string }>;
+  searchParams: Promise<{ error?: string; callbackUrl?: string; ok?: string }>;
 }) {
-  const { error, callbackUrl } = await searchParams;
+  const { error, callbackUrl, ok } = await searchParams;
   if (await getCurrentUser()) redirect("/");
   const redirectTo = safeCallback(callbackUrl);
+  const back = (err: string) =>
+    `/login?error=${err}${redirectTo !== "/" ? `&callbackUrl=${encodeURIComponent(redirectTo)}` : ""}`;
 
   async function oauth(formData: FormData) {
     "use server";
     await signIn(String(formData.get("provider")), { redirectTo });
+  }
+
+  async function passwordLogin(formData: FormData) {
+    "use server";
+    try {
+      await signIn("password", {
+        email: formData.get("email"),
+        password: formData.get("password"),
+        shared: formData.get("shared") === "on" ? "on" : "",
+        redirectTo,
+      });
+    } catch (e) {
+      if (e instanceof CredentialsSignin) redirect(back(e.code === "too_many" ? "TooMany" : "BadPassword"));
+      if (e instanceof AuthError) redirect(back(e.type === "AccessDenied" ? "AccessDenied" : "BadPassword"));
+      throw e;
+    }
   }
 
   async function devLogin(formData: FormData) {
@@ -61,9 +84,57 @@ export default async function LoginPage({
             </p>
           )}
 
+          {ok === "password" && (
+            <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+              Listo, tu contraseña quedó guardada. Ya puedes entrar con ella.
+            </p>
+          )}
+
           <p className="text-sm text-zinc-600">
             Entra con el correo que registraste en LEAD. Si aún no tienes acceso, pídeselo al administrador.
           </p>
+
+          {passwordLoginEnabled && (
+            <form action={passwordLogin} className="space-y-3">
+              <div>
+                <label className="label" htmlFor="email">Correo</label>
+                <input id="email" name="email" type="email" required autoComplete="username" className="field" placeholder="tu-correo@gmail.com" />
+              </div>
+              <div>
+                <div className="mb-1.5 flex items-baseline justify-between gap-2">
+                  <label className="text-sm font-medium text-zinc-700" htmlFor="password">Contraseña</label>
+                  <Link href="/login/contrasena" className="text-xs font-medium text-brand-600 hover:underline">
+                    ¿La olvidaste?
+                  </Link>
+                </div>
+                <PasswordField id="password" name="password" autoComplete="current-password" />
+              </div>
+              <label className="flex items-start gap-2 text-sm text-zinc-700">
+                <input type="checkbox" name="shared" className="mt-0.5 size-4 shrink-0 accent-brand-600" />
+                <span>
+                  Es un dispositivo prestado o compartido
+                  <span className="block text-xs text-zinc-500">
+                    La sesión se cierra sola en {SHORT_SESSION_HOURS} horas. No guardes la contraseña en el navegador.
+                  </span>
+                </span>
+              </label>
+              <button className="w-full rounded-lg bg-zinc-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-zinc-800">
+                Entrar
+              </button>
+              <p className="text-center text-xs text-zinc-500">
+                ¿Primera vez con contraseña?{" "}
+                <Link href="/login/contrasena" className="font-medium text-brand-600 hover:underline">
+                  Créala aquí
+                </Link>
+              </p>
+            </form>
+          )}
+
+          {passwordLoginEnabled && (hasGoogle || hasMicrosoft) && (
+            <div className="flex items-center gap-3 text-xs text-zinc-400">
+              <span className="h-px flex-1 bg-zinc-200" /> o <span className="h-px flex-1 bg-zinc-200" />
+            </div>
+          )}
 
           {hasGoogle && (
             <form action={oauth}>
@@ -105,7 +176,7 @@ export default async function LoginPage({
             </form>
           )}
 
-          {!hasGoogle && !hasMicrosoft && !devLoginEnabled && (
+          {!hasGoogle && !hasMicrosoft && !devLoginEnabled && !passwordLoginEnabled && (
             <p className="text-sm text-amber-700">
               No hay ningún método de inicio de sesión configurado. Revisa las variables AUTH_* en el archivo .env.
             </p>

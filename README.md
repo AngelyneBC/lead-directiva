@@ -17,6 +17,16 @@ Nadie se registra solo. El administrador agrega el **correo** de cada integrante
 *Administración → Usuarios* y le asigna sus roles. Esa persona entra con su cuenta de Google o
 Microsoft de ese mismo correo. Si el correo no está registrado (o la cuenta está desactivada), no entra.
 
+También puede entrar con **correo + contraseña** (útil en laptops prestadas, sin iniciar sesión en Google):
+
+- La persona crea su contraseña desde *Iniciar sesión → "¿Primera vez con contraseña?"*: le llega un enlace por
+  correo (sirve una vez y vence en 60 minutos). El admin también puede enviárselo desde su ficha de usuario.
+- Las contraseñas se guardan con bcrypt; nadie puede verlas. Mínimo 8 caracteres y no puede ser una muy común.
+- 5 intentos fallidos seguidos bloquean ese correo por 15 minutos.
+- La casilla "dispositivo prestado" cierra la sesión sola en 8 horas.
+- Si alguien cambia una contraseña que ya tenía, se cierran todas sus sesiones abiertas.
+- Requiere que el envío de correos esté configurado. Se desactiva con `AUTH_PASSWORD="false"`.
+
 El primer administrador se define con `ADMIN_EMAILS` en `.env.local`.
 
 ### Roles

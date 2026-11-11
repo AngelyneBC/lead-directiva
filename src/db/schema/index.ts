@@ -21,3 +21,4 @@ export * from "./permissions";
 
 // Comunicados, solicitudes, notificaciones, historial
 export * from "./collab";
+export * from "./auth";

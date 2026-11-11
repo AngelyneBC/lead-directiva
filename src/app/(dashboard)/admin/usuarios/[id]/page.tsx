@@ -8,6 +8,7 @@ import { getActiveAreas } from "@/lib/queries/common";
 import { deleteUser, setUserActive } from "@/lib/actions/admin";
 import { formatDateTime } from "@/lib/dates";
 import { UserForm } from "@/components/admin/admin-forms";
+import { PasswordAdminCard } from "@/components/admin/password-admin";
 import { ActionButton } from "@/components/forms";
 import { Card, PageHeader } from "@/components/ui";
 
@@ -45,6 +46,7 @@ export default async function EditUserPage({ params }: { params: Promise<{ id: s
           overrides: Object.fromEntries(perms.map((p) => [p.action, p.granted ? "grant" : "revoke"])),
         }}
       />
+      <PasswordAdminCard userId={id} name={u.fullName} hasPassword={!!u.passwordHash} isActive={u.isActive} />
       {id !== me.id && (
         <Card className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
           <div>

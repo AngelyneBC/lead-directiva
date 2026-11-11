@@ -11,11 +11,15 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   const session = await auth();
   const id = (session?.user as { id?: string } | undefined)?.id;
   if (!id) return null;
-  return loadSessionUser(id);
+  // Sesiones antiguas (sin authAt) se toman como iniciadas hace mucho
+  return loadSessionUser(id, (session as { authAt?: number } | null)?.authAt ?? 0);
 });
 
-/** Arma el usuario con roles y permisos a partir de su id (null si no existe o está desactivado). */
-export async function loadSessionUser(id: string): Promise<SessionUser | null> {
+/**
+ * Arma el usuario con roles y permisos a partir de su id (null si no existe o está desactivado).
+ * `authAt`: cuándo inició sesión; si su contraseña cambió después, la sesión ya no vale.
+ */
+export async function loadSessionUser(id: string, authAt?: number): Promise<SessionUser | null> {
   const [u] = await db
     .select({
       id: users.id,
@@ -24,11 +28,13 @@ export async function loadSessionUser(id: string): Promise<SessionUser | null> {
       title: users.title,
       avatarUrl: users.avatarUrl,
       isActive: users.isActive,
+      passwordChangedAt: users.passwordChangedAt,
     })
     .from(users)
     .where(eq(users.id, id))
     .limit(1);
   if (!u || !u.isActive) return null;
+  if (authAt !== undefined && u.passwordChangedAt && u.passwordChangedAt.getTime() > authAt) return null;
 
   const [roles, overrides] = await Promise.all([
     db.select({ role: userRoles.role, areaId: userRoles.areaId }).from(userRoles).where(eq(userRoles.userId, id)),
@@ -38,7 +44,11 @@ export async function loadSessionUser(id: string): Promise<SessionUser | null> {
       .where(and(eq(permissions.userId, id), eq(permissions.resourceType, "global"), isNull(permissions.resourceId))),
   ]);
 
-  return buildSessionUser(u, roles, overrides);
+  return buildSessionUser(
+    { id: u.id, email: u.email, fullName: u.fullName, title: u.title, avatarUrl: u.avatarUrl },
+    roles,
+    overrides
+  );
 }
 
 /** Para páginas: redirige a /login si no hay sesión */

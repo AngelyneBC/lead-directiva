@@ -1,4 +1,4 @@
-import NextAuth from "next-auth";
+import NextAuth, { CredentialsSignin } from "next-auth";
 import type { Provider } from "next-auth/providers";
 import Google from "next-auth/providers/google";
 import MicrosoftEntraID from "next-auth/providers/microsoft-entra-id";
@@ -6,6 +6,16 @@ import Credentials from "next-auth/providers/credentials";
 import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { users, userRoles } from "@/db/schema";
+import { clientIp, isLoginBlocked, recordAttempt, SHORT_SESSION_HOURS, verifyPassword } from "@/lib/auth/password";
+
+/** Correo o contraseña incorrectos (mismo mensaje en ambos casos) */
+class InvalidLogin extends CredentialsSignin {
+  code = "invalid";
+}
+/** Demasiados intentos fallidos seguidos */
+class TooManyAttempts extends CredentialsSignin {
+  code = "too_many";
+}
 
 /**
  * Nadie se registra solo: solo pueden entrar los correos que el admin dio de alta
@@ -24,6 +34,39 @@ export const devLoginEnabled =
 const providers: Provider[] = [];
 if (process.env.AUTH_GOOGLE_ID) providers.push(Google);
 if (process.env.AUTH_MICROSOFT_ENTRA_ID_ID) providers.push(MicrosoftEntraID);
+// Correo + contraseña (se desactiva con AUTH_PASSWORD="false")
+export const passwordLoginEnabled = process.env.AUTH_PASSWORD !== "false";
+if (passwordLoginEnabled) {
+  providers.push(
+    Credentials({
+      id: "password",
+      name: "Correo y contraseña",
+      credentials: { email: {}, password: {}, shared: {} },
+      async authorize(creds) {
+        const email = String(creds?.email ?? "").trim().toLowerCase();
+        const password = String(creds?.password ?? "");
+        if (!email || !password || password.length > 200) throw new InvalidLogin();
+        const ip = await clientIp();
+        if (await isLoginBlocked(email, ip)) throw new TooManyAttempts();
+
+        const [u] = await db
+          .select({ id: users.id, email: users.email, fullName: users.fullName, isActive: users.isActive, passwordHash: users.passwordHash })
+          .from(users)
+          .where(eq(sql`lower(${users.email})`, email))
+          .limit(1);
+        // Siempre se compara (aunque el correo no exista) para tardar lo mismo
+        const ok = await verifyPassword(password, u?.passwordHash ?? null);
+        if (!u || !u.isActive || !ok) {
+          await recordAttempt("login", email, ip, false);
+          throw new InvalidLogin();
+        }
+        await recordAttempt("login", email, ip, true);
+        return { id: u.id, email: u.email, name: u.fullName, shortSession: creds?.shared === "on" };
+      },
+    })
+  );
+}
+
 if (devLoginEnabled) {
   providers.push(
     Credentials({
@@ -83,6 +126,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       return true;
     },
     async jwt({ token, user }) {
+      if (user) {
+        token.authAt = Date.now();
+        // Dispositivo prestado: la sesión vence en pocas horas aunque no cierre sesión
+        if ((user as { shortSession?: boolean }).shortSession)
+          token.until = Date.now() + SHORT_SESSION_HOURS * 3_600_000;
+      } else if (typeof token.until === "number" && Date.now() > token.until) {
+        return null;
+      }
       if (user?.email) {
         const [dbUser] = await db
           .select({ id: users.id })
@@ -97,6 +148,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       if (token.uid && session.user) {
         (session.user as { id?: string }).id = token.uid as string;
       }
+      // Cuándo inició sesión: si después cambió su contraseña, esta sesión deja de valer
+      (session as { authAt?: number }).authAt = typeof token.authAt === "number" ? token.authAt : undefined;
       return session;
     },
   },

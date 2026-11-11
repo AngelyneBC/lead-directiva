@@ -192,6 +192,29 @@ CREATE TABLE IF NOT EXISTS announcement_reactions (
   PRIMARY KEY (announcement_id, user_id)
 );
 
+-- Inicio de sesión con correo + contraseña (además de Google)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash       text;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS password_changed_at timestamptz;
+CREATE TABLE IF NOT EXISTS password_tokens (
+  id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token_hash text NOT NULL UNIQUE,
+  expires_at timestamptz NOT NULL,
+  used_at    timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS password_tokens_user_idx ON password_tokens (user_id);
+CREATE TABLE IF NOT EXISTS login_attempts (
+  id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  kind       text NOT NULL,
+  email      text NOT NULL,
+  ip         text,
+  success    boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS login_attempts_email_idx ON login_attempts (email, created_at);
+CREATE INDEX IF NOT EXISTS login_attempts_ip_idx    ON login_attempts (ip, created_at);
+
 COMMIT;
 
 -- 6. Comprobación (debe devolver 5 filas, una por tabla nueva) --------------

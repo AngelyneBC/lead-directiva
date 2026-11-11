@@ -18,6 +18,10 @@ export const users = pgTable("users", {
   /** Cargo visible, ej. "Directora de Marketing" */
   title: text("title"),
   isActive: boolean("is_active").notNull().default(true),
+  /** Hash bcrypt de la contraseña (null = solo entra con Google / Microsoft) */
+  passwordHash: text("password_hash"),
+  /** Último cambio de una contraseña existente: cierra las sesiones abiertas antes de esa fecha */
+  passwordChangedAt: timestamp("password_changed_at", { withTimezone: true }),
   lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

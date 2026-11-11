@@ -26,11 +26,11 @@ export type EmailResult = { ok: boolean; status: number; detail: string };
 
 export async function sendEmail(
   to: string,
-  n: { title: string; body?: string | null; link?: string | null }
+  n: { title: string; body?: string | null; link?: string | null; cta?: string }
 ): Promise<EmailResult> {
   const base = (process.env.NEXT_PUBLIC_APP_URL ?? "").replace(/\/$/, "");
   const url = n.link ? `${base}${n.link}` : base;
-  const cta = n.link?.endsWith(".pdf") ? "Descargar PDF" : "Abrir en LEAD";
+  const cta = n.cta ?? (n.link?.endsWith(".pdf") ? "Descargar PDF" : "Abrir en LEAD");
   const html = `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#18181b">
   <p style="font-size:12px;color:#71717a;margin:0 0 12px">LEAD at ULima</p>
   <h2 style="font-size:18px;margin:0 0 8px">${esc(n.title)}</h2>
