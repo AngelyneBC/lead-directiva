@@ -394,7 +394,7 @@ export function AnnouncementContent({
               key={f.id}
               href={`/api/files/${f.id}`}
               target="_blank"
-              className="block overflow-hidden rounded-xl border border-zinc-200 bg-zinc-50"
+              className={`overflow-hidden rounded-xl border border-zinc-200 bg-zinc-50 ${images.length > 1 ? "block" : "inline-block max-w-full"}`}
               title={f.fileName}
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -402,7 +402,8 @@ export function AnnouncementContent({
                 src={`/api/files/${f.id}`}
                 alt={f.fileName}
                 loading="lazy"
-                className={`w-full object-cover ${images.length > 1 ? "aspect-square" : "max-h-96 object-contain"}`}
+                // Una sola imagen: a su tamaño real (sin agrandarla), como máximo 288 px de alto
+                className={images.length > 1 ? "aspect-square w-full object-cover" : "block h-auto max-h-72 w-auto max-w-full"}
               />
             </a>
           ))}
