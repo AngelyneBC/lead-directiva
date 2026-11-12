@@ -12,7 +12,9 @@
     "db:studio": "drizzle-kit studio",
     "db:migrate": "drizzle-kit migrate",
     "db:seed": "tsx --env-file=.env.local src/db/seed.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "emails:cifrar": "tsx --env-file=.env.local scripts/encrypt-emails.ts",
+    "emails:borrar-texto": "tsx --env-file=.env.local scripts/encrypt-emails.ts --borrar-texto"
   },
   "dependencies": {
     "@neondatabase/serverless": "^0.10.4",

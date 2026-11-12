@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { and, eq, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { passwordProblem, setTemporaryPassword } from "@/lib/auth/password";
+import { emailMatches, emailValues } from "@/lib/auth/email-crypto";
 import { db } from "@/db";
 import {
   announcements,
@@ -77,7 +78,7 @@ export async function saveUser(_prev: ActionState, fd: FormData): Promise<Action
     const dup = await db
       .select({ id: users.id })
       .from(users)
-      .where(and(eq(sql`lower(${users.email})`, data.email), id ? ne(users.id, id) : undefined))
+      .where(and(emailMatches(data.email), id ? ne(users.id, id) : undefined))
       .limit(1);
     if (dup.length) return { error: "Ya existe una persona con ese correo." };
 
@@ -87,10 +88,13 @@ export async function saveUser(_prev: ActionState, fd: FormData): Promise<Action
     if (id) {
       await db
         .update(users)
-        .set({ email: data.email, fullName: data.fullName, title, updatedAt: new Date() })
+        .set({ ...emailValues(data.email), fullName: data.fullName, title, updatedAt: new Date() })
         .where(eq(users.id, id));
     } else {
-      const [u] = await db.insert(users).values({ email: data.email, fullName: data.fullName, title }).returning({ id: users.id });
+      const [u] = await db
+        .insert(users)
+        .values({ ...emailValues(data.email), fullName: data.fullName, title })
+        .returning({ id: users.id });
       id = u.id;
     }
     const userId = id!;
@@ -118,7 +122,7 @@ export async function saveUser(_prev: ActionState, fd: FormData): Promise<Action
       action: str(fd, "id") ? "updated" : "created",
       entityType: "user",
       entityId: userId,
-      summary: `${str(fd, "id") ? "actualizó el acceso de" : "dio acceso a"} ${data.fullName} (${data.email})`,
+      summary: `${str(fd, "id") ? "actualizó el acceso de" : "dio acceso a"} ${data.fullName}`,
     });
   } catch (e) {
     return { error: errorMessage(e, "No se pudo guardar.") };
@@ -158,7 +162,7 @@ export async function deleteUser(id: string): Promise<ActionState> {
     assert(admin.isAdmin, "Solo el administrador puede eliminar cuentas.");
     const userId = uuid.parse(id);
     assert(userId !== admin.id, "No puedes eliminar tu propia cuenta.");
-    const [u] = await db.select({ fullName: users.fullName, email: users.email }).from(users).where(eq(users.id, userId)).limit(1);
+    const [u] = await db.select({ fullName: users.fullName }).from(users).where(eq(users.id, userId)).limit(1);
     if (!u) return { error: "La cuenta ya no existe." };
 
     // Todo o nada: si algo falla, no queda la cuenta a medio borrar
@@ -190,7 +194,7 @@ export async function deleteUser(id: string): Promise<ActionState> {
       action: "deleted",
       entityType: "user",
       entityId: userId,
-      summary: `eliminó la cuenta de ${u.fullName} (${u.email})`,
+      summary: `eliminó la cuenta de ${u.fullName}`,
     });
   } catch (e) {
     return { error: errorMessage(e, "No se pudo eliminar la cuenta.") };

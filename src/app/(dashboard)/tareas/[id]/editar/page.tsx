@@ -9,8 +9,15 @@ import { PageHeader } from "@/components/ui";
 
 export const metadata = { title: "Editar tarea" };
 
-export default async function EditTaskPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function EditTaskPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ copia?: string }>;
+}) {
   const { id } = await params;
+  const { copia } = await searchParams;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const user = await requireUser();
   const task = await getTaskDetail(user, id);
@@ -24,7 +31,10 @@ export default async function EditTaskPage({ params }: { params: Promise<{ id: s
 
   return (
     <div className="mx-auto max-w-3xl">
-      <PageHeader title="Editar tarea" />
+      <PageHeader
+        title={copia ? "Tarea duplicada" : "Editar tarea"}
+        description={copia ? "Es una copia nueva, con sus subtareas. Ajusta el título y ponle fecha y personas asignadas." : undefined}
+      />
       <TaskForm
         cancelHref={`/tareas/${id}`}
         areas={allowed}

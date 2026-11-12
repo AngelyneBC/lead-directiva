@@ -9,6 +9,7 @@ import { AuthError } from "next-auth";
 import { auth, signIn } from "@/auth";
 import { actionUser } from "@/lib/auth/session";
 import { can } from "@/lib/auth/permissions";
+import { emailColumns, readEmail } from "@/lib/auth/email-crypto";
 import { sendPasswordLink, setOwnPassword, setPasswordWithToken } from "@/lib/auth/password";
 import { logActivity } from "@/lib/services/activity";
 import { assert, errorMessage, str, uuid, type ActionState } from "./_shared";
@@ -66,13 +67,14 @@ export async function adminSendPasswordLink(userId: string): Promise<ActionState
     assert(can(me, "manage_users"), "Solo el administrador puede hacer esto.");
     const id = uuid.parse(userId);
     const [u] = await db
-      .select({ id: users.id, email: users.email, fullName: users.fullName, isActive: users.isActive, passwordHash: users.passwordHash })
+      .select({ id: users.id, ...emailColumns, fullName: users.fullName, isActive: users.isActive, passwordHash: users.passwordHash })
       .from(users)
       .where(eq(users.id, id))
       .limit(1);
     if (!u) return { error: "La persona ya no existe." };
     if (!u.isActive) return { error: "La cuenta está desactivada." };
-    const sent = await sendPasswordLink({ id: u.id, email: u.email, fullName: u.fullName, hasPassword: !!u.passwordHash });
+    const email = readEmail(u);
+    const sent = await sendPasswordLink({ id: u.id, email, fullName: u.fullName, hasPassword: !!u.passwordHash });
     if (!sent.ok) return { error: "No se pudo enviar el correo. Revisa la configuración de correos." };
     await logActivity({
       userId: me.id,
@@ -81,7 +83,7 @@ export async function adminSendPasswordLink(userId: string): Promise<ActionState
       entityId: id,
       summary: `envió a ${u.fullName} un enlace para crear su contraseña`,
     });
-    return { ok: true, message: `Enlace enviado a ${u.email}.` };
+    return { ok: true, message: `Enlace enviado a ${email}.` };
   } catch (e) {
     return { error: errorMessage(e, "No se pudo enviar el enlace.") };
   }

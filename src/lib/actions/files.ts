@@ -64,8 +64,9 @@ export async function deleteAttachment(id: string): Promise<ActionState> {
     const user = await actionUser();
     const [a] = await db.select().from(attachments).where(eq(attachments.id, uuid.parse(id))).limit(1);
     assert(a);
+    // Solo quien lo subió (si todavía tiene acceso a esa tarea / evento / solicitud), o el admin
     const access = await attachmentAccess(user, a.entityType, a.entityId);
-    assert(a.uploadedBy === user.id || access.canUpload || user.isAdmin, "No puedes eliminar este archivo.");
+    assert(user.isAdmin || (a.uploadedBy === user.id && access.canView), "Solo quien subió el archivo (o el admin) puede eliminarlo.");
     await db.delete(attachments).where(eq(attachments.id, id));
     const type = entitySchema.safeParse(a.entityType);
     if (type.success) revalidatePath(PATHS[type.data] + (type.data === "announcement" ? "" : a.entityId));

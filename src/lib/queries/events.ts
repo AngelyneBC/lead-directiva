@@ -131,7 +131,6 @@ export async function getEventDetail(user: SessionUser, id: string) {
       .select({
         userId: users.id,
         fullName: users.fullName,
-        email: users.email,
         avatarUrl: users.avatarUrl,
         role: eventParticipants.role,
         attendance: eventParticipants.attendance,

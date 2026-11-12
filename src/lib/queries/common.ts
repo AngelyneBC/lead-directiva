@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { areas, calendarAccess, calendars, userRoles, users } from "@/db/schema";
 import { calendarLevel, can, ROLE_LABELS, type AccessLevel, type SessionUser } from "@/lib/auth/permissions";
 import type { UserRole } from "@/types";
+import { emailColumns, readEmail } from "@/lib/auth/email-crypto";
 
 export const DEFAULT_COLOR = "#6366F1";
 
@@ -61,7 +62,7 @@ export const getActiveUsers = cache(async (): Promise<UserLite[]> => {
       .select({
         id: users.id,
         fullName: users.fullName,
-        email: users.email,
+        ...emailColumns,
         avatarUrl: users.avatarUrl,
         title: users.title,
       })
@@ -70,8 +71,9 @@ export const getActiveUsers = cache(async (): Promise<UserLite[]> => {
       .orderBy(asc(users.fullName)),
     db.select({ userId: userRoles.userId, areaId: userRoles.areaId }).from(userRoles),
   ]);
-  return rows.map((u) => ({
+  return rows.map(({ emailEnc, emailPlain, ...u }) => ({
     ...u,
+    email: readEmail({ emailEnc, emailPlain }),
     areaIds: [...new Set(roles.filter((r) => r.userId === u.id && r.areaId).map((r) => r.areaId as string))],
   }));
 });

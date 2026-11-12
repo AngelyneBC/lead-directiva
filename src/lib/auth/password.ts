@@ -6,6 +6,7 @@
  *  - La contraseña se crea o se restablece con un enlace de un solo uso enviado por correo (vence en 60 min).
  *  - Límite de intentos: 5 fallidos por correo cada 15 min; 30 por IP.
  *  - Los mensajes nunca dicen si un correo está registrado o no.
+ *  - En login_attempts no se guarda el correo, sino su huella (ver email-crypto.ts).
  */
 import { createHash, randomBytes } from "node:crypto";
 import { headers } from "next/headers";
@@ -14,6 +15,7 @@ import { and, eq, gt, isNull, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { loginAttempts, passwordTokens, users } from "@/db/schema";
 import { sendEmail } from "@/lib/services/email";
+import { attemptKey, emailColumns, emailMatches, readEmail } from "@/lib/auth/email-crypto";
 
 const COST = 12;
 const WINDOW_MIN = 15;
@@ -75,7 +77,7 @@ async function countAttempts(kind: string, by: { email?: string; ip?: string | n
     .where(
       and(
         eq(loginAttempts.kind, kind),
-        by.email ? eq(loginAttempts.email, by.email) : eq(loginAttempts.ip, by.ip!),
+        by.email ? eq(loginAttempts.email, attemptKey(by.email)) : eq(loginAttempts.ip, by.ip!),
         gt(loginAttempts.createdAt, since(minutes)),
         onlyFails ? eq(loginAttempts.success, false) : undefined
       )
@@ -92,10 +94,10 @@ export async function isLoginBlocked(email: string, ip: string | null) {
 }
 
 export async function recordAttempt(kind: "login" | "reset", email: string, ip: string | null, success: boolean) {
-  await db.insert(loginAttempts).values({ kind, email, ip, success });
+  await db.insert(loginAttempts).values({ kind, email: attemptKey(email), ip, success });
   if (kind === "login" && success)
     // Entró bien: se olvidan sus intentos fallidos
-    await db.delete(loginAttempts).where(and(eq(loginAttempts.kind, "login"), eq(loginAttempts.email, email)));
+    await db.delete(loginAttempts).where(and(eq(loginAttempts.kind, "login"), eq(loginAttempts.email, attemptKey(email))));
   // Limpieza de registros viejos
   await db.delete(loginAttempts).where(lt(loginAttempts.createdAt, since(60 * 48)));
 }
@@ -144,19 +146,19 @@ export async function requestPasswordLink(rawEmail: string) {
   if (byEmail >= MAX_LINKS_PER_EMAIL_HOUR || byIp >= MAX_LINKS_PER_IP_HOUR) return;
 
   const [u] = await db
-    .select({ id: users.id, email: users.email, fullName: users.fullName, isActive: users.isActive, passwordHash: users.passwordHash })
+    .select({ id: users.id, ...emailColumns, fullName: users.fullName, isActive: users.isActive, passwordHash: users.passwordHash })
     .from(users)
-    .where(eq(sql`lower(${users.email})`, email))
+    .where(emailMatches(email))
     .limit(1);
   if (!u || !u.isActive) return;
-  await sendPasswordLink({ id: u.id, email: u.email, fullName: u.fullName, hasPassword: !!u.passwordHash });
+  await sendPasswordLink({ id: u.id, email: readEmail(u), fullName: u.fullName, hasPassword: !!u.passwordHash });
 }
 
 /** Busca un enlace válido (sin usar y sin vencer) */
 export async function findValidToken(token: string) {
   if (!token || token.length > 100) return null;
   const [row] = await db
-    .select({ id: passwordTokens.id, userId: passwordTokens.userId, email: users.email, isActive: users.isActive })
+    .select({ id: passwordTokens.id, userId: passwordTokens.userId, ...emailColumns, isActive: users.isActive })
     .from(passwordTokens)
     .innerJoin(users, eq(users.id, passwordTokens.userId))
     .where(
@@ -167,7 +169,7 @@ export async function findValidToken(token: string) {
       )
     )
     .limit(1);
-  return row && row.isActive ? row : null;
+  return row && row.isActive ? { id: row.id, userId: row.userId, email: readEmail(row) } : null;
 }
 
 /**
@@ -198,7 +200,7 @@ export async function setPasswordWithToken(token: string, password: string): Pro
       updatedAt: new Date(),
     })
     .where(eq(users.id, t.userId));
-  await db.delete(loginAttempts).where(and(eq(loginAttempts.kind, "login"), eq(loginAttempts.email, t.email.toLowerCase())));
+  await db.delete(loginAttempts).where(and(eq(loginAttempts.kind, "login"), eq(loginAttempts.email, attemptKey(t.email))));
   return { ok: true };
 }
 
@@ -214,14 +216,15 @@ export async function setOwnPassword(
   password: string
 ): Promise<{ error?: string; relogin?: boolean; email?: string }> {
   const [u] = await db
-    .select({ email: users.email, passwordHash: users.passwordHash })
+    .select({ ...emailColumns, passwordHash: users.passwordHash })
     .from(users)
     .where(eq(users.id, userId))
     .limit(1);
   if (!u) return { error: "Tu cuenta ya no existe." };
+  const userEmail = readEmail(u);
   if (u.passwordHash) {
     const ip = await clientIp();
-    const email = u.email.toLowerCase();
+    const email = userEmail;
     if (await isLoginBlocked(email, ip)) return { error: "Demasiados intentos fallidos. Espera 15 minutos." };
     if (!(await verifyPassword(current, u.passwordHash))) {
       await recordAttempt("login", email, ip, false);
@@ -229,7 +232,7 @@ export async function setOwnPassword(
     }
     if (current === password) return { error: "La nueva contraseña debe ser distinta de la actual." };
   }
-  const problem = passwordProblem(password, u.email);
+  const problem = passwordProblem(password, userEmail);
   if (problem) return { error: problem };
   await db
     .update(users)
@@ -240,7 +243,7 @@ export async function setOwnPassword(
       updatedAt: new Date(),
     })
     .where(eq(users.id, userId));
-  return { relogin: !!u.passwordHash, email: u.email };
+  return { relogin: !!u.passwordHash, email: userEmail };
 }
 
 /** El admin pone una contraseña temporal: la persona deberá cambiarla al entrar */
@@ -258,6 +261,6 @@ export async function setTemporaryPassword(userId: string, email: string, passwo
       updatedAt: new Date(),
     })
     .where(eq(users.id, userId));
-  await db.delete(loginAttempts).where(and(eq(loginAttempts.kind, "login"), eq(loginAttempts.email, email.toLowerCase())));
+  await db.delete(loginAttempts).where(and(eq(loginAttempts.kind, "login"), eq(loginAttempts.email, attemptKey(email))));
   return null;
 }

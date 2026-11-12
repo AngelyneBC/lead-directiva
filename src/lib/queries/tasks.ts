@@ -1,7 +1,8 @@
 import { and, asc, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { getCurrentUser } from "@/lib/auth/session";
 import { db } from "@/db";
 import { activityLog, areas, attachments, subareas, taskAssignees, taskComments, tasks, users } from "@/db/schema";
-import { canManageTask, canViewTask, canWorkOnTask, seesAllAreas, type SessionUser } from "@/lib/auth/permissions";
+import { canDeleteTask, canManageTask, canViewTask, canWorkOnTask, seesAllAreas, type SessionUser } from "@/lib/auth/permissions";
 import type { TaskPriority, TaskStatus } from "@/types";
 
 export type TaskListItem = {
@@ -22,6 +23,8 @@ export type TaskListItem = {
   subtaskDone: number;
   commentCount: number;
   canWork: boolean;
+  /** Puede cerrarla (completar / cancelar / reabrir): quien la creó o líderes del área */
+  canClose: boolean;
 };
 
 export type TaskFilters = {
@@ -32,6 +35,8 @@ export type TaskFilters = {
   q?: string;
   includeClosed?: boolean;
   parentId?: string | null;
+  /** Tareas y subtareas (ignora parentId) */
+  anyLevel?: boolean;
   /** Solo tareas de estas subáreas */
   subareaIds?: string[];
   limit?: number;
@@ -41,7 +46,9 @@ const PRIORITY_ORDER = sql`case ${tasks.priority} when 'urgente' then 0 when 'al
 
 export async function getTasks(user: SessionUser, f: TaskFilters = {}): Promise<TaskListItem[]> {
   const where: SQL[] = [];
-  if (f.parentId === undefined || f.parentId === null) where.push(isNull(tasks.parentTaskId));
+  if (f.anyLevel) {
+    // sin filtro de nivel
+  } else if (f.parentId === undefined || f.parentId === null) where.push(isNull(tasks.parentTaskId));
   else where.push(eq(tasks.parentTaskId, f.parentId));
   // Mismo criterio que canViewTask: fuera de la directiva, solo sus tareas y las de las áreas que lidera
   if (!seesAllAreas(user))
@@ -96,7 +103,7 @@ export async function getTasks(user: SessionUser, f: TaskFilters = {}): Promise<
 
 async function decorate(
   user: SessionUser,
-  rows: Omit<TaskListItem, "assignees" | "subtaskTotal" | "subtaskDone" | "commentCount" | "canWork">[]
+  rows: Omit<TaskListItem, "assignees" | "subtaskTotal" | "subtaskDone" | "commentCount" | "canWork" | "canClose">[]
 ): Promise<TaskListItem[]> {
   if (rows.length === 0) return [];
   const ids = rows.map((r) => r.id);
@@ -135,9 +142,16 @@ async function decorate(
         subtaskDone: s?.done ?? 0,
         commentCount: comments.find((c) => c.taskId === r.id)?.n ?? 0,
         canWork: canWorkOnTask(user, r, a.map((x) => x.id)),
+        canClose: canManageTask(user, r),
       };
     })
     .filter((t) => canViewTask(user, t, t.assignees.map((x) => x.id)));
+}
+
+/** Tareas y subtareas en revisión que esta persona puede aprobar (las creó o lidera su área) */
+export async function getTasksToReview(user: SessionUser) {
+  const list = await getTasks(user, { status: "en_revision", anyLevel: true, limit: 50 });
+  return list.filter((t) => t.canClose);
 }
 
 export async function getTaskDetail(user: SessionUser, id: string) {
@@ -158,7 +172,7 @@ export async function getTaskDetail(user: SessionUser, id: string) {
   if (!t) return null;
 
   const assignees = await db
-    .select({ id: users.id, fullName: users.fullName, avatarUrl: users.avatarUrl, email: users.email })
+    .select({ id: users.id, fullName: users.fullName, avatarUrl: users.avatarUrl })
     .from(taskAssignees)
     .innerJoin(users, eq(users.id, taskAssignees.userId))
     .where(eq(taskAssignees.taskId, id));
@@ -206,22 +220,29 @@ export async function getTaskDetail(user: SessionUser, id: string) {
     history,
     parent: parent[0] ?? null,
     canManage: canManageTask(user, t.task),
+    canDelete: canDeleteTask(user, t.task),
     canWork: canWorkOnTask(user, t.task, assigneeIds),
   };
 }
 
 export async function getAttachments(entityType: string, entityId: string) {
-  return db
-    .select({
-      id: attachments.id,
-      fileName: attachments.fileName,
-      mimeType: attachments.mimeType,
-      size: attachments.size,
-      createdAt: attachments.createdAt,
-      uploaderName: users.fullName,
-    })
-    .from(attachments)
-    .leftJoin(users, eq(users.id, attachments.uploadedBy))
-    .where(and(eq(attachments.entityType, entityType), eq(attachments.entityId, entityId)))
-    .orderBy(desc(attachments.createdAt));
+  const [rows, me] = await Promise.all([
+    db
+      .select({
+        id: attachments.id,
+        fileName: attachments.fileName,
+        mimeType: attachments.mimeType,
+        size: attachments.size,
+        createdAt: attachments.createdAt,
+        uploadedBy: attachments.uploadedBy,
+        uploaderName: users.fullName,
+      })
+      .from(attachments)
+      .leftJoin(users, eq(users.id, attachments.uploadedBy))
+      .where(and(eq(attachments.entityType, entityType), eq(attachments.entityId, entityId)))
+      .orderBy(desc(attachments.createdAt)),
+    getCurrentUser(),
+  ]);
+  // Un archivo solo lo borra quien lo subió, o el admin
+  return rows.map(({ uploadedBy, ...f }) => ({ ...f, canDelete: !!me && (uploadedBy === me.id || me.isAdmin) }));
 }

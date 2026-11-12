@@ -3,9 +3,10 @@ import type { Provider } from "next-auth/providers";
 import Google from "next-auth/providers/google";
 import MicrosoftEntraID from "next-auth/providers/microsoft-entra-id";
 import Credentials from "next-auth/providers/credentials";
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { users, userRoles } from "@/db/schema";
+import { emailMatches, emailValues } from "@/lib/auth/email-crypto";
 import { clientIp, isLoginBlocked, recordAttempt, SHORT_SESSION_HOURS, verifyPassword } from "@/lib/auth/password";
 
 /** Correo o contraseña incorrectos (mismo mensaje en ambos casos) */
@@ -50,9 +51,9 @@ if (passwordLoginEnabled) {
         if (await isLoginBlocked(email, ip)) throw new TooManyAttempts();
 
         const [u] = await db
-          .select({ id: users.id, email: users.email, fullName: users.fullName, isActive: users.isActive, passwordHash: users.passwordHash })
+          .select({ id: users.id, fullName: users.fullName, isActive: users.isActive, passwordHash: users.passwordHash })
           .from(users)
-          .where(eq(sql`lower(${users.email})`, email))
+          .where(emailMatches(email))
           .limit(1);
         // Siempre se compara (aunque el correo no exista) para tardar lo mismo
         const ok = await verifyPassword(password, u?.passwordHash ?? null);
@@ -61,7 +62,7 @@ if (passwordLoginEnabled) {
           throw new InvalidLogin();
         }
         await recordAttempt("login", email, ip, true);
-        return { id: u.id, email: u.email, name: u.fullName, shortSession: creds?.shared === "on" };
+        return { id: u.id, email, name: u.fullName, shortSession: creds?.shared === "on" };
       },
     })
   );
@@ -88,19 +89,16 @@ export const enabledProviders = providers.map((p) => {
 });
 
 async function findOrBootstrapUser(email: string, name?: string | null) {
-  const [found] = await db
-    .select()
-    .from(users)
-    .where(eq(sql`lower(${users.email})`, email))
-    .limit(1);
+  const cols = { id: users.id, isActive: users.isActive, avatarUrl: users.avatarUrl };
+  const [found] = await db.select(cols).from(users).where(emailMatches(email)).limit(1);
   if (found) return found;
 
   if (!adminEmails.includes(email)) return null;
 
   const [created] = await db
     .insert(users)
-    .values({ email, fullName: name || email.split("@")[0] })
-    .returning();
+    .values({ ...emailValues(email), fullName: name || email.split("@")[0] })
+    .returning(cols);
   await db.insert(userRoles).values({ userId: created.id, role: "admin" });
   return created;
 }
@@ -138,7 +136,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const [dbUser] = await db
           .select({ id: users.id })
           .from(users)
-          .where(eq(sql`lower(${users.email})`, user.email.toLowerCase()))
+          .where(emailMatches(user.email))
           .limit(1);
         token.uid = dbUser?.id;
       }

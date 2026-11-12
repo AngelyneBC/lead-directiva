@@ -4,13 +4,14 @@ import { calendars, events, eventAreas, tasks, userRoles, users } from "@/db/sch
 import { getAreaEvolution, getCurrentCycle } from "@/lib/queries/seguimiento";
 import { cycleWeek, todayKey } from "@/lib/dates";
 import type { AreaStatus } from "@/types";
+import { emailColumns, readEmail } from "@/lib/auth/email-crypto";
 
 export async function getAreaMembers(areaId?: string) {
-  return db
+  const rows = await db
     .select({
       userId: users.id,
       fullName: users.fullName,
-      email: users.email,
+      ...emailColumns,
       avatarUrl: users.avatarUrl,
       title: users.title,
       role: userRoles.role,
@@ -20,6 +21,7 @@ export async function getAreaMembers(areaId?: string) {
     .innerJoin(users, eq(users.id, userRoles.userId))
     .where(and(eq(users.isActive, true), areaId ? eq(userRoles.areaId, areaId) : sql`${userRoles.areaId} is not null`))
     .orderBy(sql`case ${userRoles.role} when 'lider' then 0 when 'sublider' then 1 else 2 end`, asc(users.fullName));
+  return rows.map(({ emailEnc, emailPlain, ...m }) => ({ ...m, email: readEmail({ emailEnc, emailPlain }) }));
 }
 
 /** Números por área: tareas abiertas / vencidas / completadas y eventos próximos (no privados) */

@@ -33,7 +33,7 @@ const DIRECTIVA: UserRole[] = ["admin", "presidencia", "vicepresidencia", "chief
 export const CAPABILITIES = [
   { key: "manage_users", label: "Administrar usuarios, áreas y calendarios" },
   { key: "manage_all_events", label: "Editar eventos de todas las áreas" },
-  { key: "manage_all_tasks", label: "Gestionar tareas de todas las áreas" },
+  { key: "manage_all_tasks", label: "Crear y ver tareas de todas las áreas" },
   { key: "announce", label: "Publicar comunicados" },
   { key: "approve", label: "Aprobar propuestas y solicitudes" },
   { key: "reports", label: "Ver reportes" },
@@ -228,12 +228,18 @@ export function canEditEvent(user: SessionUser, ev: { createdBy: string | null }
 
 type TaskLike = { isPrivate: boolean; areaId: string | null; createdBy: string | null };
 
+/**
+ * Editar una tarea (título, detalle, fechas, personas, estado final): quien la creó y los líderes y sublíderes
+ * de su área. La directiva y el admin no editan tareas ajenas: solo pueden borrarlas (ver canDeleteTask).
+ * Las personas asignadas solo trabajan en ella (ver canWorkOnTask).
+ */
 export function canManageTask(user: SessionUser, t: TaskLike) {
-  return (
-    can(user, "manage_all_tasks") ||
-    t.createdBy === user.id ||
-    (!!t.areaId && user.leadAreaIds.includes(t.areaId))
-  );
+  return t.createdBy === user.id || (!!t.areaId && user.leadAreaIds.includes(t.areaId));
+}
+
+/** Borrar una tarea: quien puede editarla, o la directiva / admin */
+export function canDeleteTask(user: SessionUser, t: TaskLike) {
+  return canManageTask(user, t) || user.isDirectiva || user.isAdmin;
 }
 
 /**
@@ -409,16 +415,19 @@ export function canViewAnnouncement(user: SessionUser, a: AnnouncementLike) {
 }
 
 /**
- * Editar o eliminar un comunicado: Presidencia, Vicepresidencia y Chief of Staff (todos);
- * quien lo publicó; y líderes y sublíderes cuando va solo a sus áreas.
+ * Regla general: nadie edita lo que no escribió (ni el admin ni la directiva).
+ * Editar un comunicado (texto y destinatarios): solo quien lo publicó.
  */
 export function canEditAnnouncement(user: SessionUser, a: AnnouncementLike) {
-  const aud = announcementAudience(a);
-  const onlyMyAreas = aud.roles.length === 0 && aud.areaIds.length > 0 && aud.areaIds.every((x) => user.leadAreaIds.includes(x));
-  return user.isDirectiva || onlyMyAreas || (a.createdBy === user.id && can(user, "announce"));
+  return !!a.createdBy && a.createdBy === user.id;
 }
 
-/** Cambiar a quién va un comunicado: la directiva y quien lo publicó */
+/** Borrar un comunicado: quien lo publicó, o la directiva / admin (moderación) */
+export function canDeleteAnnouncement(user: SessionUser, a: AnnouncementLike) {
+  return canEditAnnouncement(user, a) || user.isDirectiva;
+}
+
+/** Cambiar a quién va un comunicado: solo quien lo publicó */
 export function canChangeAnnouncementAudience(user: SessionUser, a: AnnouncementLike) {
-  return user.isDirectiva || a.createdBy === user.id;
+  return canEditAnnouncement(user, a);
 }

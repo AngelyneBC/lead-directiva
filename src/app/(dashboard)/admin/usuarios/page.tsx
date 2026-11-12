@@ -4,6 +4,7 @@ import { KeyRound, UserPlus } from "lucide-react";
 import { db } from "@/db";
 import { userRoles, users } from "@/db/schema";
 import { requireCapability } from "@/lib/auth/session";
+import { emailColumns, emailEncryptionEnabled, readEmail } from "@/lib/auth/email-crypto";
 import { ROLE_LABELS } from "@/lib/auth/permissions";
 import { getActiveAreas } from "@/lib/queries/common";
 import { formatRelative } from "@/lib/dates";
@@ -15,7 +16,22 @@ export default async function UsersAdminPage({ searchParams }: { searchParams: P
   const sp = await searchParams;
   await requireCapability("manage_users");
   const [rows, roles, areas] = await Promise.all([
-    db.select().from(users).orderBy(asc(users.fullName)),
+    db
+      .select({
+        id: users.id,
+        fullName: users.fullName,
+        avatarUrl: users.avatarUrl,
+        isActive: users.isActive,
+        lastLoginAt: users.lastLoginAt,
+        passwordHash: users.passwordHash,
+        mustChangePassword: users.mustChangePassword,
+        ...emailColumns,
+      })
+      .from(users)
+      .orderBy(asc(users.fullName))
+      .then((r) =>
+        r.map(({ emailEnc, emailPlain, ...u }) => ({ ...u, email: readEmail({ emailEnc, emailPlain }), plainEmail: !!emailPlain }))
+      ),
     db.select().from(userRoles),
     getActiveAreas(),
   ]);
@@ -37,6 +53,19 @@ export default async function UsersAdminPage({ searchParams }: { searchParams: P
           </ButtonLink>
         }
       />
+      {!emailEncryptionEnabled() ? (
+        <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          Los correos se están guardando <strong>sin cifrar</strong>: falta la variable <code>EMAIL_KEY</code> en la configuración
+          (Vercel). Ver README → “Correos cifrados”.
+        </p>
+      ) : (
+        rows.some((u) => u.plainEmail) && (
+          <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+            Hay {rows.filter((u) => u.plainEmail).length} correo(s) todavía sin cifrar. Ejecuta{" "}
+            <code>npm run emails:cifrar</code> (ver README → “Correos cifrados”).
+          </p>
+        )
+      )}
       <form className="mb-4 flex flex-wrap gap-2">
         <input name="q" defaultValue={sp.q} placeholder="Buscar por nombre o correo" className="field max-w-xs" />
         <select name="estado" defaultValue={sp.estado ?? ""} className="field w-auto">

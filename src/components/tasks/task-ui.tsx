@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useOptimistic, useState, useTransition } from "react";
-import { CheckCircle2, Circle, Lock, MessageSquare } from "lucide-react";
+import { CheckCircle2, Circle, CircleDot, Lock, MessageSquare } from "lucide-react";
 import { updateTaskStatus } from "@/lib/actions/tasks";
 import { BOARD_STATUSES, TASK_PRIORITY, TASK_STATUS } from "@/lib/labels";
 import { dueLabel } from "@/lib/dates";
@@ -11,15 +11,33 @@ import { AvatarStack } from "@/components/ui";
 import type { TaskListItem } from "@/lib/queries/tasks";
 import type { TaskStatus } from "@/types";
 
-export function StatusSelect({ id, value, disabled }: { id: string; value: TaskStatus; disabled?: boolean }) {
+/**
+ * `canClose`: puede completar / cancelar / reabrir. Si no (solo está asignada), al terminarla la envía a revisión.
+ */
+export function StatusSelect({
+  id,
+  value,
+  disabled,
+  canClose = true,
+}: {
+  id: string;
+  value: TaskStatus;
+  disabled?: boolean;
+  canClose?: boolean;
+}) {
   const [pending, start] = useTransition();
   const [current, setCurrent] = useOptimistic(value);
   const [error, setError] = useState<string | null>(null);
+  const closed = value === "completado" || value === "cancelado";
+  const options = (Object.keys(TASK_STATUS) as TaskStatus[]).filter(
+    (s) => canClose || s === value || (s !== "cancelado" && s !== "completado")
+  );
   return (
     <span className="inline-flex flex-col">
       <select
         value={current}
-        disabled={disabled || pending}
+        disabled={disabled || pending || (!canClose && closed)}
+        title={!canClose && !closed ? "Cuando la termines, elige En revisión: la aprueba quien la creó o tu líder." : undefined}
         onChange={(e) => {
           const v = e.target.value as TaskStatus;
           setError(null);
@@ -34,9 +52,9 @@ export function StatusSelect({ id, value, disabled }: { id: string; value: TaskS
           TASK_STATUS[current].cls
         )}
       >
-        {(Object.keys(TASK_STATUS) as TaskStatus[]).map((s) => (
+        {options.map((s) => (
           <option key={s} value={s}>
-            {TASK_STATUS[s].label}
+            {!canClose && s === "en_revision" && value !== "en_revision" ? "Terminada (enviar a revisión)" : TASK_STATUS[s].label}
           </option>
         ))}
       </select>
@@ -45,24 +63,55 @@ export function StatusSelect({ id, value, disabled }: { id: string; value: TaskS
   );
 }
 
-/** Casilla rápida para completar / reabrir */
-export function DoneToggle({ id, status, disabled }: { id: string; status: TaskStatus; disabled?: boolean }) {
+/**
+ * Casilla rápida. Quien puede cerrarla: completar / reabrir (y aprobar las que están en revisión).
+ * Quien solo está asignada: la envía a revisión.
+ */
+export function DoneToggle({
+  id,
+  status,
+  disabled,
+  canClose = true,
+}: {
+  id: string;
+  status: TaskStatus;
+  disabled?: boolean;
+  canClose?: boolean;
+}) {
   const [pending, start] = useTransition();
-  const [done, setDone] = useOptimistic(status === "completado");
+  const [current, setCurrent] = useOptimistic(status);
+  const done = current === "completado";
+  const review = current === "en_revision";
+  // Asignada: no puede reabrir una cerrada ni deshacer el envío a revisión desde aquí
+  const locked = !canClose && (done || current === "cancelado" || review);
+  const next: TaskStatus = done ? "pendiente" : canClose ? "completado" : "en_revision";
+  const label = done
+    ? "Marcar como pendiente"
+    : review
+      ? canClose
+        ? "Aprobar (marcar como completada)"
+        : "En revisión: la aprueba quien la creó o tu líder"
+      : canClose
+        ? "Marcar como completada"
+        : "Marcar como terminada (se envía a revisión)";
   return (
     <button
       type="button"
-      disabled={disabled || pending}
+      disabled={disabled || pending || locked}
+      title={label}
       onClick={() =>
         start(async () => {
-          setDone(!done);
-          await updateTaskStatus(id, done ? "pendiente" : "completado");
+          setCurrent(next);
+          await updateTaskStatus(id, next);
         })
       }
-      className={cn("shrink-0 rounded-full disabled:cursor-default", done ? "text-emerald-500" : "text-zinc-300 hover:text-zinc-500")}
-      aria-label={done ? "Marcar como pendiente" : "Marcar como completada"}
+      className={cn(
+        "shrink-0 rounded-full disabled:cursor-default",
+        done ? "text-emerald-500" : review ? "text-amber-500" : "text-zinc-300 hover:text-zinc-500"
+      )}
+      aria-label={label}
     >
-      {done ? <CheckCircle2 className="size-5" /> : <Circle className="size-5" />}
+      {done ? <CheckCircle2 className="size-5" /> : review ? <CircleDot className="size-5" /> : <Circle className="size-5" />}
     </button>
   );
 }
@@ -72,11 +121,16 @@ export function DueBadge({ due, status }: { due: string | null; status: TaskStat
   if (status === "completado" || status === "cancelado")
     return <span className="text-xs text-zinc-400 tabular-nums">{due.split("-").reverse().slice(0, 2).join("/")}</span>;
   const d = dueLabel(due);
+  // Vencidas y próximas: etiqueta de color, para que se vean de un vistazo
   return (
     <span
       className={cn(
         "text-xs font-medium whitespace-nowrap",
-        d.tone === "overdue" ? "text-red-600" : d.tone === "soon" ? "text-amber-600" : "text-zinc-500"
+        d.tone === "overdue"
+          ? "rounded bg-red-50 px-1.5 py-0.5 text-red-700 ring-1 ring-red-200"
+          : d.tone === "soon"
+            ? "rounded bg-amber-50 px-1.5 py-0.5 text-amber-800 ring-1 ring-amber-200"
+            : "text-zinc-500"
       )}
     >
       {d.text}
@@ -114,7 +168,7 @@ export function TaskList({ tasks, showArea = true }: { tasks: TaskListItem[]; sh
     <ul className="divide-y divide-zinc-100">
       {tasks.map((t) => (
         <li key={t.id} className="flex items-center gap-3 px-4 py-3 hover:bg-zinc-50/60 sm:px-5">
-          <DoneToggle id={t.id} status={t.status} disabled={!t.canWork} />
+          <DoneToggle id={t.id} status={t.status} disabled={!t.canWork} canClose={t.canClose} />
           <div className="min-w-0 flex-1">
             <Link
               href={`/tareas/${t.id}`}
@@ -145,7 +199,7 @@ export function TaskList({ tasks, showArea = true }: { tasks: TaskListItem[]; sh
             <AvatarStack people={t.assignees} />
           </div>
           <div className="hidden md:block">
-            <StatusSelect id={t.id} value={t.status} disabled={!t.canWork} />
+            <StatusSelect id={t.id} value={t.status} disabled={!t.canWork} canClose={t.canClose} />
           </div>
         </li>
       ))}
@@ -176,6 +230,12 @@ export function TaskBoard({ tasks }: { tasks: TaskListItem[] }) {
       setError("No puedes mover esta tarea.");
       return;
     }
+    if (!t.canClose && (t.status === "completado" || status === "cancelado")) {
+      setError("Solo quien creó la tarea o tu líder pueden cerrarla o reabrirla.");
+      return;
+    }
+    // Asignada: Completado se convierte en En revisión
+    if (!t.canClose && status === "completado") status = "en_revision";
     setError(null);
     const before = items;
     setItems((list) => list.map((x) => (x.id === id ? { ...x, status } : x)));

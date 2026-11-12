@@ -5,6 +5,7 @@ import {
   announcementAudience,
   can,
   canChangeAnnouncementAudience,
+  canDeleteAnnouncement,
   canEditAnnouncement,
   canViewAnnouncement,
   isOnlyMember,
@@ -113,6 +114,7 @@ export async function getAnnouncements(user: SessionUser, opts: { limit?: number
       roles: aud.roles,
       audience: recipientLabels(lookup, aud.areaIds, aud.roles),
       canEdit: canEditAnnouncement(user, a),
+      canDelete: canDeleteAnnouncement(user, a),
       canChangeAudience: canChangeAnnouncementAudience(user, a),
     };
   });

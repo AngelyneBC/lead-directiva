@@ -27,6 +27,18 @@ También puede entrar con **correo + contraseña** (útil en laptops prestadas, 
 - Si alguien cambia una contraseña que ya tenía, se cierran todas sus sesiones abiertas.
 - Requiere que el envío de correos esté configurado. Se desactiva con `AUTH_PASSWORD="false"`.
 
+### Correos cifrados
+
+Los correos de los usuarios se guardan cifrados (AES-256-GCM) con la clave `EMAIL_KEY`, más una huella (HMAC)
+para encontrarlos al iniciar sesión. Ver `src/lib/auth/email-crypto.ts`.
+
+- `EMAIL_KEY` debe ser **la misma** en `.env.local` y en Vercel. **Guárdala en un lugar seguro**: si se pierde,
+  los correos cifrados no se pueden recuperar (habría que volver a registrarlos).
+- Sin `EMAIL_KEY` la app sigue funcionando con correos sin cifrar y lo avisa en *Administración → Usuarios*.
+- Para cifrar los correos que ya existen: `npm run emails:cifrar` (mantiene el original), revisar que todos
+  puedan entrar, y luego `npm run emails:borrar-texto` (borra el original tras comprobar cada uno).
+  Ambos aceptan `--prueba` para ver qué harían sin cambiar nada (`npm run emails:cifrar -- --prueba`).
+
 El primer administrador se define con `ADMIN_EMAILS` en `.env.local`.
 
 ### Roles

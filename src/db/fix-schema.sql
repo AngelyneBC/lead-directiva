@@ -208,6 +208,12 @@ CREATE INDEX IF NOT EXISTS announcement_comments_ann_idx ON announcement_comment
 ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash       text;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS password_changed_at timestamptz;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password boolean NOT NULL DEFAULT false;
+
+-- Correos cifrados (ver src/lib/auth/email-crypto.ts y scripts/encrypt-emails.ts)
+ALTER TABLE users ALTER COLUMN email DROP NOT NULL;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email_enc  text;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email_hash text;
+CREATE UNIQUE INDEX IF NOT EXISTS users_email_hash_idx ON users (email_hash);
 CREATE TABLE IF NOT EXISTS password_tokens (
   id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,

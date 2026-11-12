@@ -4,6 +4,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { permissions, userRoles, users } from "@/db/schema";
 import { requireCapability } from "@/lib/auth/session";
+import { readEmail } from "@/lib/auth/email-crypto";
 import { getActiveAreas } from "@/lib/queries/common";
 import { deleteUser, setUserActive } from "@/lib/actions/admin";
 import { formatDateTime } from "@/lib/dates";
@@ -39,7 +40,7 @@ export default async function EditUserPage({ params }: { params: Promise<{ id: s
         areas={areas}
         values={{
           id,
-          email: u.email,
+          email: readEmail({ emailEnc: u.emailEnc, emailPlain: u.email }),
           fullName: u.fullName,
           title: u.title ?? "",
           roles: roles.map((r) => ({ role: r.role, areaId: r.areaId })),

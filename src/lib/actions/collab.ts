@@ -308,7 +308,7 @@ export async function saveAnnouncement(_prev: ActionState, fd: FormData): Promis
 
     if (id) {
       const access = await announcementAccess(user, id);
-      assert(access?.canEdit, "No puedes editar este comunicado.");
+      assert(access?.canEdit, "Solo quien publicó el comunicado puede editarlo.");
       // Solo la directiva y quien lo publicó pueden cambiar a quién va
       if (!canChangeAnnouncementAudience(user, access.announcement))
         ({ areaIds, roles } = announcementAudience(access.announcement));
@@ -462,7 +462,7 @@ export async function deleteAnnouncement(id: string): Promise<ActionState> {
   try {
     const user = await actionUser();
     const access = await announcementAccess(user, uuid.parse(id));
-    assert(access?.canEdit, "No puedes eliminar este comunicado.");
+    assert(access?.canDelete, "No puedes eliminar este comunicado.");
     await db.delete(attachments).where(and(eq(attachments.entityType, "announcement"), eq(attachments.entityId, id)));
     await db.delete(notifications).where(eq(notifications.link, `/comunicados#${id}`));
     await db.delete(announcements).where(eq(announcements.id, id));

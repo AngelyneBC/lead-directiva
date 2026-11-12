@@ -7,9 +7,10 @@
  * - Calendario general + uno por área + privados (Presidencia, Vicepresidencia, Reuniones internas)
  * - Administradores iniciales desde ADMIN_EMAILS
  */
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "./index";
 import { areas, calendarAccess, calendars, cycles, userRoles, users } from "./schema";
+import { emailMatches, emailValues } from "../lib/auth/email-crypto";
 
 const AREAS = [
   { name: "Marketing", slug: "marketing", color: "#F59E0B" },
@@ -62,8 +63,12 @@ async function main() {
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean);
   for (const email of admins) {
-    let [u] = await db.select().from(users).where(eq(sql`lower(${users.email})`, email)).limit(1);
-    if (!u) [u] = await db.insert(users).values({ email, fullName: email.split("@")[0] }).returning();
+    let [u] = await db.select({ id: users.id }).from(users).where(emailMatches(email)).limit(1);
+    if (!u)
+      [u] = await db
+        .insert(users)
+        .values({ ...emailValues(email), fullName: email.split("@")[0] })
+        .returning({ id: users.id });
     const has = await db
       .select()
       .from(userRoles)

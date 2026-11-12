@@ -12,7 +12,7 @@ import { getTasks } from "@/lib/queries/tasks";
 import { getActivity } from "@/lib/queries/collab";
 import { getSubareas } from "@/lib/queries/subareas";
 import { Subareas } from "@/components/areas/subareas";
-import { formatDateTime, formatRelative } from "@/lib/dates";
+import { formatDateTime, formatRelative, todayKey } from "@/lib/dates";
 import { Avatar, ButtonLink, Card, CardHeader, EmptyState } from "@/components/ui";
 import { TaskList } from "@/components/tasks/task-ui";
 
@@ -46,6 +46,16 @@ export default async function AreaPage({ params }: { params: Promise<{ slug: str
       .map((s) => s.name)
       .join(", ");
   const events = upcoming.filter((e) => e.areas.some((a) => a.id === area.id)).slice(0, 8);
+  // Carga del equipo: tareas abiertas (y vencidas) del área asignadas a cada persona
+  const today = todayKey();
+  const load = new Map<string, { open: number; overdue: number }>();
+  for (const t of tasks)
+    for (const a of t.assignees) {
+      const l = load.get(a.id) ?? { open: 0, overdue: 0 };
+      l.open++;
+      if (t.dueDate && t.dueDate < today) l.overdue++;
+      load.set(a.id, l);
+    }
   const areaCal = cals.find((c) => c.type === "area" && c.areaId === area.id);
 
   return (
@@ -142,7 +152,10 @@ export default async function AreaPage({ params }: { params: Promise<{ slug: str
             )}
           </Card>
           <Card>
-            <CardHeader title="Equipo" />
+            <CardHeader
+              title="Equipo"
+              action={<span className="text-xs text-zinc-400">Tareas abiertas del área</span>}
+            />
             <ul className="divide-y divide-zinc-100">
               {members.map((m) => (
                 <li key={`${m.userId}-${m.role}`} className="flex items-center gap-3 px-5 py-2.5">
@@ -151,7 +164,22 @@ export default async function AreaPage({ params }: { params: Promise<{ slug: str
                     <p className="truncate text-sm font-medium text-zinc-800">{m.fullName}</p>
                     <p className="truncate text-xs text-zinc-500">{subOf(m.userId) || m.title || m.email}</p>
                   </div>
-                  <span className="text-xs text-zinc-500">{ROLE_LABELS[m.role]}</span>
+                  <div className="flex shrink-0 flex-col items-end gap-0.5">
+                    <span className="text-xs text-zinc-500">{ROLE_LABELS[m.role]}</span>
+                    <span className="flex items-center gap-1 text-[11px] tabular-nums">
+                      <span
+                        className={(load.get(m.userId)?.open ?? 0) ? "font-medium text-zinc-700" : "text-zinc-400"}
+                        title="Tareas abiertas del área asignadas"
+                      >
+                        {load.get(m.userId)?.open ?? 0} abiertas
+                      </span>
+                      {!!load.get(m.userId)?.overdue && (
+                        <span className="rounded bg-red-50 px-1 font-medium text-red-700 ring-1 ring-red-200">
+                          {load.get(m.userId)!.overdue} vencidas
+                        </span>
+                      )}
+                    </span>
+                  </div>
                 </li>
               ))}
               {members.length === 0 && <li className="px-5 py-4 text-sm text-zinc-500">Sin integrantes asignados.</li>}

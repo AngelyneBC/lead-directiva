@@ -49,7 +49,7 @@ export default async function AnnouncementsPage() {
                     <Pin className="size-3" /> Fijado
                   </Badge>
                 )}
-                {a.canEdit && (
+                {a.canDelete && (
                   <ActionButton
                     action={deleteAnnouncement.bind(null, a.id)}
                     confirm="¿Eliminar este comunicado?"

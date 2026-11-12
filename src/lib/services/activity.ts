@@ -14,6 +14,7 @@ import {
   users,
 } from "@/db/schema";
 import { emailEnabled, sendEmail } from "@/lib/services/email";
+import { emailColumns, readEmail } from "@/lib/auth/email-crypto";
 import { addDays, formatDateTime, formatKey, todayKey } from "@/lib/dates";
 import { buildSessionUser, canRespondRequest } from "@/lib/auth/permissions";
 
@@ -87,7 +88,7 @@ export async function deliverEmails(ids?: string[]) {
       title: notifications.title,
       body: notifications.body,
       link: notifications.link,
-      email: users.email,
+      ...emailColumns,
     })
     .from(notifications)
     .innerJoin(users, eq(users.id, notifications.userId))
@@ -102,7 +103,8 @@ export async function deliverEmails(ids?: string[]) {
   let sent = 0;
   for (const r of rows) {
     try {
-      if ((await sendEmail(r.email, r)).ok) {
+      const to = readEmail(r);
+      if (to && (await sendEmail(to, r)).ok) {
         await db.update(notifications).set({ emailedAt: new Date() }).where(eq(notifications.id, r.id));
         sent++;
       }

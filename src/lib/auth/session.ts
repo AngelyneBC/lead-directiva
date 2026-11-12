@@ -6,6 +6,7 @@ import { auth } from "@/auth";
 import { db } from "@/db";
 import { permissions, userRoles, users } from "@/db/schema";
 import { buildSessionUser, can, type Capability, type SessionUser } from "./permissions";
+import { emailColumns, readEmail } from "./email-crypto";
 
 /** Usuario actual (cacheado por request). null si no hay sesión válida o está desactivado. */
 export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
@@ -24,7 +25,7 @@ export async function loadSessionUser(id: string, authAt?: number): Promise<Sess
   const [u] = await db
     .select({
       id: users.id,
-      email: users.email,
+      ...emailColumns,
       fullName: users.fullName,
       title: users.title,
       avatarUrl: users.avatarUrl,
@@ -49,7 +50,7 @@ export async function loadSessionUser(id: string, authAt?: number): Promise<Sess
   return buildSessionUser(
     {
       id: u.id,
-      email: u.email,
+      email: readEmail(u),
       fullName: u.fullName,
       title: u.title,
       avatarUrl: u.avatarUrl,

@@ -272,6 +272,8 @@ export type FileItem = {
   mimeType: string;
   size: number;
   uploaderName: string | null;
+  /** Solo quien lo subió, o el admin */
+  canDelete?: boolean;
 };
 
 export function Attachments({
@@ -310,7 +312,7 @@ export function Attachments({
               <a href={`/api/files/${f.id}`} download className="rounded p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700" title="Descargar">
                 <Download className="size-4" />
               </a>
-              {canUpload && (
+              {f.canDelete && (
                 <ActionButton
                   action={() => deleteAttachment(f.id)}
                   confirm={`¿Eliminar “${f.fileName}”?`}

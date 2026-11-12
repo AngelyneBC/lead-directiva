@@ -1,11 +1,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, CalendarClock, Flag, Lock, Pencil, Trash2, UserRound } from "lucide-react";
+import { ArrowLeft, CalendarClock, Copy, Flag, Lock, Pencil, Trash2, UserRound } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
 import { getTaskDetail } from "@/lib/queries/tasks";
-import { deleteTask, deleteTaskComment } from "@/lib/actions/tasks";
+import { deleteTask, deleteTaskComment, duplicateTask } from "@/lib/actions/tasks";
+import { canCreateTaskIn } from "@/lib/auth/permissions";
 import { formatDateTime, formatKey, formatRelative } from "@/lib/dates";
 import { TASK_PRIORITY } from "@/lib/labels";
+import { ReviewBox } from "@/components/tasks/review-box";
 import { ActionButton, Attachments } from "@/components/forms";
 import { Avatar, Badge, ButtonLink, Card, CardHeader } from "@/components/ui";
 import { DueBadge, StatusSelect, TaskList } from "@/components/tasks/task-ui";
@@ -19,6 +21,8 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
   if (!t) notFound();
 
   const done = t.subtasks.filter((s) => s.status === "completado").length;
+  // Duplicar: solo tareas principales, en un área donde puede crear tareas
+  const canDuplicate = !t.parentTaskId && canCreateTaskIn(user, t.areaId);
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
@@ -43,11 +47,23 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
           </div>
           <h1 className="text-2xl font-semibold tracking-tight">{t.title}</h1>
         </div>
-        {t.canManage && (
-          <div className="flex shrink-0 items-center gap-2">
-            <ButtonLink href={`/tareas/${id}/editar`} variant="secondary">
-              <Pencil className="size-4" /> Editar
-            </ButtonLink>
+        {(t.canManage || t.canDelete || canDuplicate) && (
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {canDuplicate && (
+              <ActionButton
+                action={duplicateTask.bind(null, id)}
+                title="Crear una copia (con sus subtareas) para reasignarla"
+                className="rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-50"
+              >
+                <Copy className="size-4" /> Duplicar
+              </ActionButton>
+            )}
+            {t.canManage && (
+              <ButtonLink href={`/tareas/${id}/editar`} variant="secondary">
+                <Pencil className="size-4" /> Editar
+              </ButtonLink>
+            )}
+            {t.canDelete && (
             <ActionButton
               action={deleteTask.bind(null, id)}
               confirm={t.subtasks.length ? "¿Eliminar esta tarea y sus subtareas?" : "¿Eliminar esta tarea?"}
@@ -55,9 +71,21 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
             >
               <Trash2 className="size-4" /> Eliminar
             </ActionButton>
+            )}
           </div>
         )}
       </div>
+
+      {t.status === "en_revision" && (
+        <div className="flex flex-col gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-sm text-amber-900">
+            {t.canManage
+              ? "Esta tarea está en revisión: la marcaron como terminada. ¿La apruebas o la devuelves?"
+              : "Enviada a revisión: la aprobará quien la creó o un líder del área."}
+          </p>
+          {t.canManage && <ReviewBox taskId={id} />}
+        </div>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
@@ -130,7 +158,7 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
           <Card className="divide-y divide-zinc-100">
             <div className="flex items-center justify-between gap-3 px-4 py-3">
               <span className="text-sm text-zinc-500">Estado</span>
-              <StatusSelect id={id} value={t.status} disabled={!t.canWork} />
+              <StatusSelect id={id} value={t.status} disabled={!t.canWork} canClose={t.canManage} />
             </div>
             <div className="flex items-center justify-between gap-3 px-4 py-3">
               <span className="flex items-center gap-2 text-sm text-zinc-500">

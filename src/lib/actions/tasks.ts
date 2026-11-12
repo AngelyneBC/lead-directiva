@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { and, eq, inArray, or } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { attachments, notifications, subareas, taskAssignees, taskComments, tasks } from "@/db/schema";
+import { attachments, notifications, subareas, taskAssignees, taskComments, tasks, userRoles, users } from "@/db/schema";
 import { actionUser } from "@/lib/auth/session";
 import { canCreateTaskIn } from "@/lib/auth/permissions";
 import { taskAccess } from "@/lib/services/access";
@@ -70,7 +70,7 @@ export async function saveTask(_prev: ActionState, fd: FormData): Promise<Action
     const isNew = !id;
     if (id) {
       const access = await taskAccess(user, id);
-      assert(access?.canManage, "Solo quien creó la tarea, líderes del área o la directiva pueden editarla.");
+      assert(access?.canManage, "Solo quien creó la tarea o los líderes de su área pueden editarla.");
       if (access.task.parentTaskId) {
         // Las subtareas heredan área y privacidad de la tarea principal
         values.areaId = access.task.areaId;
@@ -144,20 +144,51 @@ export async function saveTask(_prev: ActionState, fd: FormData): Promise<Action
   redirect(`/tareas/${parent && !str(fd, "id") ? parent : id}`);
 }
 
+/** Líderes y sublíderes activos de un área */
+async function areaLeads(areaId: string | null) {
+  if (!areaId) return [];
+  const rows = await db
+    .select({ id: userRoles.userId })
+    .from(userRoles)
+    .innerJoin(users, eq(users.id, userRoles.userId))
+    .where(and(eq(userRoles.areaId, areaId), inArray(userRoles.role, ["lider", "sublider"]), eq(users.isActive, true)));
+  return rows.map((r) => r.id);
+}
+
+/**
+ * Cambiar el estado. Quien solo está asignada (no la creó ni lidera el área):
+ *  - "Completado" la envía a "En revisión": la aprueba quien la creó o un líder del área.
+ *  - No puede cancelarla ni reabrir una tarea ya cerrada.
+ */
 export async function updateTaskStatus(id: string, status: string): Promise<ActionState> {
   try {
     const user = await actionUser();
-    const s = statusSchema.parse(status);
+    let s = statusSchema.parse(status);
     const access = await taskAccess(user, uuid.parse(id));
     assert(access?.canWork, "No puedes cambiar el estado de esta tarea.");
-    if (access.task.status === s) return { ok: true };
+    if (!access.canManage) {
+      assert(s !== "cancelado", "Solo quien creó la tarea o los líderes del área pueden cancelarla.");
+      assert(
+        access.task.status !== "completado" && access.task.status !== "cancelado",
+        "Esta tarea ya se cerró. Pide a quien la creó o a tu líder que la reabra."
+      );
+      if (s === "completado") s = "en_revision";
+    }
+    if (access.task.status === s) return { ok: true, message: s };
     await db
       .update(tasks)
       .set({ status: s, updatedAt: new Date(), completedAt: s === "completado" ? new Date() : null })
       .where(eq(tasks.id, id));
-    if (s === "en_revision" || s === "completado")
+    if (s === "en_revision")
+      // Para aprobar: quien la creó y los líderes del área
       await notify(
-        [access.task.createdBy],
+        [access.task.createdBy, ...(await areaLeads(access.task.areaId))],
+        { type: "task_status", title: `Por revisar: “${access.task.title}”`, body: `${user.fullName} la marcó como terminada.`, link: `/tareas/${id}` },
+        user.id
+      );
+    else if (s === "completado")
+      await notify(
+        [access.task.createdBy, ...access.assigneeIds],
         { type: "task_status", title: `“${access.task.title}” pasó a ${TASK_STATUS[s].label}`, link: `/tareas/${id}` },
         user.id
       );
@@ -171,9 +202,56 @@ export async function updateTaskStatus(id: string, status: string): Promise<Acti
     });
     revalidateTasks(id);
     if (access.task.parentTaskId) revalidatePath(`/tareas/${access.task.parentTaskId}`);
-    return { ok: true };
+    return { ok: true, message: s };
   } catch (e) {
     return { error: errorMessage(e, "No se pudo actualizar el estado.") };
+  }
+}
+
+/**
+ * Revisar una tarea "En revisión": aprobarla (Completado) o devolverla (En proceso) con un comentario.
+ * Solo quien la creó o los líderes del área.
+ */
+export async function reviewTask(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  try {
+    const user = await actionUser();
+    const id = uuid.parse(str(fd, "taskId"));
+    const approve = str(fd, "decision") === "approve";
+    const note = str(fd, "note").slice(0, 2000);
+    const access = await taskAccess(user, id);
+    assert(access?.canManage, "Solo quien creó la tarea o los líderes del área pueden revisarla.");
+    assert(access.task.status === "en_revision", "Esta tarea ya no está en revisión.");
+    if (!approve && !note) return { error: "Escribe qué falta para devolverla." };
+
+    const status = approve ? "completado" : "en_proceso";
+    await db
+      .update(tasks)
+      .set({ status, updatedAt: new Date(), completedAt: approve ? new Date() : null })
+      .where(eq(tasks.id, id));
+    if (note) await db.insert(taskComments).values({ taskId: id, userId: user.id, content: note });
+    await notify(
+      access.assigneeIds,
+      {
+        type: "task_status",
+        title: approve ? `Aprobada: “${access.task.title}”` : `Devuelta: “${access.task.title}”`,
+        body: note ? note.slice(0, 140) : `${user.fullName} la marcó como completada.`,
+        link: `/tareas/${id}`,
+      },
+      user.id
+    );
+    await logActivity({
+      userId: user.id,
+      action: "status",
+      entityType: "task",
+      entityId: id,
+      summary: approve ? `aprobó “${access.task.title}”` : `devolvió “${access.task.title}” para corregir`,
+      areaId: access.task.areaId,
+    });
+    revalidateTasks(id);
+    revalidatePath("/");
+    return { ok: true };
+  } catch (e) {
+    return { error: errorMessage(e, "No se pudo guardar la revisión.") };
   }
 }
 
@@ -251,12 +329,69 @@ export async function deleteTaskComment(commentId: string): Promise<ActionState>
   }
 }
 
+/**
+ * Duplicar una tarea: copia título, detalle, prioridad, área, subárea, privacidad y subtareas (pendientes).
+ * Sin fecha ni personas asignadas: se abre la edición para completarlas. La copia es de quien la duplica.
+ */
+export async function duplicateTask(id: string): Promise<ActionState> {
+  let newId: string;
+  try {
+    const user = await actionUser();
+    const access = await taskAccess(user, uuid.parse(id));
+    assert(access?.canView, "No puedes ver esta tarea.");
+    const t = access.task;
+    assert(!t.parentTaskId, "Las subtareas no se duplican por separado.");
+    assert(canCreateTaskIn(user, t.areaId), "Solo puedes crear tareas en tus áreas.");
+
+    const [copy] = await db
+      .insert(tasks)
+      .values({
+        title: `${t.title} (copia)`.slice(0, 200),
+        description: t.description,
+        priority: t.priority,
+        areaId: t.areaId,
+        subareaId: t.subareaId,
+        isPrivate: t.isPrivate,
+        createdBy: user.id,
+      })
+      .returning({ id: tasks.id });
+    newId = copy.id;
+    const subs = await db
+      .select({ title: tasks.title })
+      .from(tasks)
+      .where(eq(tasks.parentTaskId, t.id))
+      .orderBy(tasks.createdAt);
+    if (subs.length)
+      await db.insert(tasks).values(
+        subs.map((x) => ({
+          title: x.title,
+          parentTaskId: newId,
+          areaId: t.areaId,
+          isPrivate: t.isPrivate,
+          createdBy: user.id,
+        }))
+      );
+    await logActivity({
+      userId: user.id,
+      action: "created",
+      entityType: "task",
+      entityId: newId,
+      summary: `duplicó la tarea “${t.title}”`,
+      areaId: t.areaId,
+    });
+  } catch (e) {
+    return { error: errorMessage(e, "No se pudo duplicar la tarea.") };
+  }
+  revalidateTasks(newId);
+  redirect(`/tareas/${newId}/editar?copia=1`);
+}
+
 export async function deleteTask(id: string): Promise<ActionState> {
   let redirectTo = "/tareas";
   try {
     const user = await actionUser();
     const access = await taskAccess(user, uuid.parse(id));
-    assert(access?.canManage, "No puedes eliminar esta tarea.");
+    assert(access?.canDelete, "No puedes eliminar esta tarea.");
     // Subtareas primero (no hay FK en cascada para parent_task_id). Los adjuntos no tienen FK: se borran a mano.
     const subIds = (await db.select({ id: tasks.id }).from(tasks).where(eq(tasks.parentTaskId, id))).map((t) => t.id);
     const allIds = [id, ...subIds];

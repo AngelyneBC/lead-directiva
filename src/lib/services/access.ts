@@ -3,8 +3,10 @@ import { db } from "@/db";
 import { announcements, eventAreas, eventParticipants, events, requests, taskAssignees, tasks } from "@/db/schema";
 import {
   canEditEvent,
+  canDeleteTask,
   canManageTask,
   canRespondRequest,
+  canDeleteAnnouncement,
   canEditAnnouncement,
   canViewAnnouncement,
   canViewEvent,
@@ -27,6 +29,7 @@ export async function taskAccess(user: SessionUser, id: string) {
     canView: canViewTask(user, task, assigneeIds),
     canWork: canWorkOnTask(user, task, assigneeIds),
     canManage: canManageTask(user, task),
+    canDelete: canDeleteTask(user, task),
   };
 }
 
@@ -76,6 +79,7 @@ export async function announcementAccess(user: SessionUser, id: string) {
     announcement: a,
     canView: canViewAnnouncement(user, a),
     canEdit: canEditAnnouncement(user, a),
+    canDelete: canDeleteAnnouncement(user, a),
   };
 }
 

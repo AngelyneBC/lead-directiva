@@ -86,6 +86,24 @@ export async function getRequestsToAttend(user: SessionUser) {
   return all.filter((r) => r.canRespond && OPEN.includes(r.status) && r.createdBy !== user.id);
 }
 
+/**
+ * Solicitudes estancadas (para la directiva): abiertas y sin movimiento hace más de 3 días, o con la fecha vencida.
+ * `staleDays`: días sin movimiento; `overdue`: ya pasó su fecha.
+ */
+export async function getStalledRequests(user: SessionUser, today: string) {
+  const limit = Date.now() - 3 * 86400000;
+  const all = await getVisibleRequests(user);
+  return all
+    .filter((r) => OPEN.includes(r.status))
+    .map((r) => ({
+      ...r,
+      staleDays: Math.floor((Date.now() - r.updatedAt.getTime()) / 86400000),
+      overdue: !!r.dueDate && r.dueDate < today,
+    }))
+    .filter((r) => r.overdue || r.updatedAt.getTime() < limit)
+    .sort((a, b) => Number(b.overdue) - Number(a.overdue) || b.staleDays - a.staleDays);
+}
+
 export async function getRequestDetail(user: SessionUser, id: string) {
   const [[r], lookup] = await Promise.all([baseQuery().where(eq(requests.id, id)).limit(1), getAreaLookup()]);
   if (!r || !canViewRequest(user, r)) return null;

@@ -4,13 +4,14 @@ import { requireUser } from "@/lib/auth/session";
 import { atLeast, can, ROLE_LABELS } from "@/lib/auth/permissions";
 import { getActiveAreas, getCalendarsForUser } from "@/lib/queries/common";
 import { getUpcomingEvents } from "@/lib/queries/events";
-import { getTasks } from "@/lib/queries/tasks";
-import { getRequestsToAttend } from "@/lib/queries/requests";
+import { getTasks, getTasksToReview } from "@/lib/queries/tasks";
+import { getRequestsToAttend, getStalledRequests } from "@/lib/queries/requests";
 import { activityHref, getActivity, getAnnouncements } from "@/lib/queries/collab";
 import { dayKey, diffDays, formatDateLong, formatKey, formatRelative, formatTime, todayKey } from "@/lib/dates";
 import { Avatar, Badge, ButtonLink, Card, CardHeader, EmptyState } from "@/components/ui";
 import { RequestRow } from "@/components/collab/request-row";
-import { TaskList } from "@/components/tasks/task-ui";
+import { DueBadge, TaskList } from "@/components/tasks/task-ui";
+import { ReviewBox } from "@/components/tasks/review-box";
 import { SubareaBoard } from "@/components/areas/subarea-board";
 import { getSubareas } from "@/lib/queries/subareas";
 import { cn } from "@/lib/utils";
@@ -19,7 +20,7 @@ export default async function DashboardPage() {
   const user = await requireUser();
   const today = todayKey();
 
-  const [events, myTasks, toAttend, activity, news, areas, cals] = await Promise.all([
+  const [events, myTasks, toAttend, activity, news, areas, cals, toReview, stalled] = await Promise.all([
     getUpcomingEvents(user, 7, 6),
     getTasks(user, { assigneeId: user.id }),
     getRequestsToAttend(user),
@@ -27,6 +28,10 @@ export default async function DashboardPage() {
     getAnnouncements(user, { limit: 3 }),
     getActiveAreas(),
     getCalendarsForUser(user),
+    // Líderes (y quien creó tareas): las que esperan su aprobación
+    getTasksToReview(user),
+    // Directiva: solicitudes sin movimiento o vencidas
+    user.isDirectiva ? getStalledRequests(user, today) : Promise.resolve([]),
   ]);
   const canCreateEvent = cals.some((c) => atLeast(c.level, "editar"));
   // Subáreas de mis áreas, con sus tareas abiertas
@@ -103,6 +108,35 @@ export default async function DashboardPage() {
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
+          {/* Por revisar */}
+          {toReview.length > 0 && (
+            <Card className="border-amber-200">
+              <CardHeader title={`Por revisar (${toReview.length})`} />
+              <ul className="divide-y divide-zinc-100">
+                {toReview.slice(0, 6).map((t) => (
+                  <li key={t.id} className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:gap-4 sm:px-5">
+                    <div className="min-w-0 flex-1">
+                      <Link href={`/tareas/${t.id}`} className="block truncate text-sm font-medium text-zinc-900 hover:text-brand-700">
+                        {t.title}
+                      </Link>
+                      <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-zinc-500">
+                        {t.assignees.length ? t.assignees.map((a) => a.fullName).join(", ") : "Sin asignar"}
+                        {t.areaName && <span>· {t.areaName}</span>}
+                        <DueBadge due={t.dueDate} status={t.status} />
+                      </p>
+                    </div>
+                    <ReviewBox taskId={t.id} compact />
+                  </li>
+                ))}
+              </ul>
+              {toReview.length > 6 && (
+                <p className="border-t border-zinc-100 px-5 py-2.5 text-xs text-zinc-500">
+                  Y {toReview.length - 6} más en <Link href="/tareas?status=en_revision" className="font-medium text-brand-700 hover:underline">Tareas</Link>.
+                </p>
+              )}
+            </Card>
+          )}
+
           {/* Mis tareas */}
           <Card>
             <CardHeader
@@ -134,6 +168,45 @@ export default async function DashboardPage() {
               <ul className="divide-y divide-zinc-100">
                 {toAttend.slice(0, 4).map((r) => (
                   <RequestRow key={r.id} r={r} />
+                ))}
+              </ul>
+            </Card>
+          )}
+
+          {/* Directiva: solicitudes estancadas */}
+          {stalled.length > 0 && (
+            <Card>
+              <CardHeader
+                title={`Solicitudes estancadas (${stalled.length})`}
+                action={
+                  <Link href="/solicitudes?tab=todas" className="text-xs font-medium text-brand-700 hover:underline">
+                    Ver todas
+                  </Link>
+                }
+              />
+              <p className="border-b border-zinc-100 px-5 py-2 text-xs text-zinc-500">
+                Abiertas sin movimiento hace más de 3 días, o con la fecha vencida.
+              </p>
+              <ul className="divide-y divide-zinc-100">
+                {stalled.slice(0, 5).map((r) => (
+                  <li key={r.id}>
+                    <Link href={`/solicitudes/${r.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-zinc-50/70 sm:px-5">
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium text-zinc-900">{r.title}</p>
+                        <p className="mt-0.5 truncate text-xs text-zinc-500">
+                          {r.fromAreaName ?? r.creatorName ?? "—"} → {r.recipients.map((x) => x.name).join(", ") || "—"}
+                        </p>
+                      </div>
+                      <span
+                        className={cn(
+                          "shrink-0 rounded px-1.5 py-0.5 text-xs font-medium whitespace-nowrap ring-1",
+                          r.overdue ? "bg-red-50 text-red-700 ring-red-200" : "bg-amber-50 text-amber-800 ring-amber-200"
+                        )}
+                      >
+                        {r.overdue ? "Vencida" : `${r.staleDays} días sin movimiento`}
+                      </span>
+                    </Link>
+                  </li>
                 ))}
               </ul>
             </Card>
