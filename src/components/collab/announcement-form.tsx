@@ -344,6 +344,8 @@ export function AnnouncementContent({
   useEffect(() => {
     if (state?.ok) setEditing(false);
   }, [state]);
+  const images = files.filter((f) => /^image\/(png|jpe?g|gif|webp)$/i.test(f.mimeType));
+  const docs = files.filter((f) => !images.includes(f));
 
   if (editing)
     return (
@@ -385,9 +387,30 @@ export function AnnouncementContent({
       </div>
       <RichTextView html={bodyHtml} className="mt-1.5" />
       <LinkList links={initial.links} />
-      {files.length > 0 && (
+      {images.length > 0 && (
+        <div className={`mt-3 grid gap-2 ${images.length > 1 ? "grid-cols-2" : ""}`}>
+          {images.map((f) => (
+            <a
+              key={f.id}
+              href={`/api/files/${f.id}`}
+              target="_blank"
+              className="block overflow-hidden rounded-xl border border-zinc-200 bg-zinc-50"
+              title={f.fileName}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={`/api/files/${f.id}`}
+                alt={f.fileName}
+                loading="lazy"
+                className={`w-full object-cover ${images.length > 1 ? "aspect-square" : "max-h-96 object-contain"}`}
+              />
+            </a>
+          ))}
+        </div>
+      )}
+      {docs.length > 0 && (
         <div className="mt-3">
-          <Attachments entityType="announcement" entityId={initial.id} files={files} canUpload={false} />
+          <Attachments entityType="announcement" entityId={initial.id} files={docs} canUpload={false} />
         </div>
       )}
       {initial.poll && <PollView poll={initial.poll} isAuthor={canEdit} />}

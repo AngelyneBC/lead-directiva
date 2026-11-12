@@ -50,9 +50,11 @@ export function PollView({ poll, isAuthor }: { poll: PollData; isAuthor: boolean
   };
 
   return (
-    <div className="mt-4 rounded-xl border border-zinc-200 p-3 sm:p-4">
+    <div className="mt-4 rounded-xl bg-zinc-50 p-3 ring-1 ring-zinc-200 sm:p-4">
       <div className="mb-3 flex items-start gap-2">
-        <BarChart3 className="mt-0.5 size-4 shrink-0 text-brand-600" />
+        <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-brand-100 text-brand-700">
+          <BarChart3 className="size-4" />
+        </span>
         <div className="min-w-0 flex-1">
           <p className="text-sm font-semibold text-zinc-900">{poll.question}</p>
           <p className="text-xs text-zinc-500">
@@ -64,7 +66,7 @@ export function PollView({ poll, isAuthor }: { poll: PollData; isAuthor: boolean
         {poll.closed && <Lock className="size-4 shrink-0 text-zinc-400" />}
       </div>
 
-      <ul className="space-y-2">
+      <ul className="space-y-1.5">
         {poll.options.map((o) => {
           const mine = poll.myVotes.includes(o.id);
           const pct = total ? Math.round((o.count / total) * 100) : 0;
@@ -98,9 +100,9 @@ export function PollView({ poll, isAuthor }: { poll: PollData; isAuthor: boolean
             );
           return (
             <li key={o.id}>
-              <div className="relative overflow-hidden rounded-lg border border-zinc-200">
+              <div className={cn("relative overflow-hidden rounded-lg bg-white ring-1", mine ? "ring-brand-300" : "ring-zinc-200")}>
                 <div
-                  className={cn("absolute inset-y-0 left-0", mine ? "bg-brand-100" : "bg-zinc-100")}
+                  className={cn("absolute inset-y-0 left-0 transition-all duration-500", mine ? "bg-brand-100" : "bg-zinc-100")}
                   style={{ width: `${pct}%` }}
                 />
                 <div className="relative flex items-center gap-2 px-3 py-2 text-sm">
@@ -108,18 +110,18 @@ export function PollView({ poll, isAuthor }: { poll: PollData; isAuthor: boolean
                   <span className={cn("min-w-0 flex-1 break-words", mine ? "font-medium text-zinc-900" : "text-zinc-700")}>
                     {o.label}
                   </span>
-                  <span className="shrink-0 text-xs text-zinc-600 tabular-nums">
-                    {pct}% · {o.count}
-                  </span>
+                  <span className="shrink-0 text-sm font-semibold text-zinc-800 tabular-nums">{pct}%</span>
                 </div>
               </div>
-              {!poll.anonymous && o.count > 0 && (
+              {o.count > 0 && (
                 <button
                   type="button"
+                  disabled={poll.anonymous}
                   onClick={() => setOpenNames(openNames === o.id ? null : o.id)}
-                  className="mt-1 text-[11px] text-zinc-500 hover:text-zinc-800"
+                  className="mt-0.5 ml-1 text-[11px] text-zinc-500 enabled:hover:text-zinc-800"
                 >
-                  {openNames === o.id ? o.names.join(", ") : "Ver quiénes"}
+                  {o.count} {o.count === 1 ? "voto" : "votos"}
+                  {!poll.anonymous && (openNames === o.id ? `: ${o.names.join(", ")}` : " · ver quiénes")}
                 </button>
               )}
             </li>
