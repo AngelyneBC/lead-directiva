@@ -1,6 +1,18 @@
 import { and, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
-import { activityLog, announcementComments, announcementReactions, announcements, areas, notifications, users } from "@/db/schema";
+import {
+  activityLog,
+  announcementComments,
+  announcementPollOptions,
+  announcementPollVotes,
+  announcementPolls,
+  announcementReactions,
+  announcements,
+  areas,
+  attachments,
+  notifications,
+  users,
+} from "@/db/schema";
 import {
   announcementAudience,
   can,
@@ -25,6 +37,7 @@ export async function getAnnouncements(user: SessionUser, opts: { limit?: number
         areaIds: announcements.areaIds,
         roles: announcements.roles,
         pinned: announcements.pinned,
+        links: announcements.links,
         createdAt: announcements.createdAt,
         updatedAt: announcements.updatedAt,
         createdBy: announcements.createdBy,
@@ -81,6 +94,8 @@ export async function getAnnouncements(user: SessionUser, opts: { limit?: number
           content: announcementComments.content,
           createdAt: announcementComments.createdAt,
           updatedAt: announcementComments.updatedAt,
+          parentId: announcementComments.parentId,
+          replyToId: announcementComments.replyToId,
           authorName: users.fullName,
         })
         .from(announcementComments)
@@ -90,6 +105,71 @@ export async function getAnnouncements(user: SessionUser, opts: { limit?: number
     : [];
   const commentsOf = new Map<string, typeof comments>();
   for (const c of comments) commentsOf.set(c.announcementId, [...(commentsOf.get(c.announcementId) ?? []), c]);
+  const commentAuthor = new Map(comments.map((c) => [c.id, c.authorName ?? "Alguien"]));
+
+  // Encuestas, archivos adjuntos
+  const ids = visible.map((a) => a.id);
+  const [polls, files] = ids.length
+    ? await Promise.all([
+        db.select().from(announcementPolls).where(inArray(announcementPolls.announcementId, ids)),
+        db
+          .select({
+            id: attachments.id,
+            entityId: attachments.entityId,
+            fileName: attachments.fileName,
+            mimeType: attachments.mimeType,
+            size: attachments.size,
+            uploadedBy: attachments.uploadedBy,
+            uploaderName: users.fullName,
+          })
+          .from(attachments)
+          .leftJoin(users, eq(users.id, attachments.uploadedBy))
+          .where(and(eq(attachments.entityType, "announcement"), inArray(attachments.entityId, ids)))
+          .orderBy(attachments.createdAt),
+      ])
+    : [[], []];
+  const pollIds = polls.map((p) => p.id);
+  const [options, votes] = pollIds.length
+    ? await Promise.all([
+        db
+          .select()
+          .from(announcementPollOptions)
+          .where(inArray(announcementPollOptions.pollId, pollIds))
+          .orderBy(announcementPollOptions.sortOrder),
+        db
+          .select({
+            pollId: announcementPollVotes.pollId,
+            optionId: announcementPollVotes.optionId,
+            userId: announcementPollVotes.userId,
+            name: users.fullName,
+          })
+          .from(announcementPollVotes)
+          .innerJoin(users, eq(users.id, announcementPollVotes.userId))
+          .where(inArray(announcementPollVotes.pollId, pollIds))
+          .orderBy(announcementPollVotes.createdAt),
+      ])
+    : [[], []];
+  const pollOf = (announcementId: string) => {
+    const p = polls.find((x) => x.announcementId === announcementId);
+    if (!p) return null;
+    const pv = votes.filter((v) => v.pollId === p.id);
+    return {
+      id: p.id,
+      question: p.question,
+      multiple: p.multiple,
+      anonymous: p.anonymous,
+      closed: p.closed,
+      voters: new Set(pv.map((v) => v.userId)).size,
+      myVotes: pv.filter((v) => v.userId === user.id).map((v) => v.optionId),
+      options: options
+        .filter((o) => o.pollId === p.id)
+        .map((o) => {
+          const ov = pv.filter((v) => v.optionId === o.id);
+          // En encuestas anónimas nadie ve quién votó qué
+          return { id: o.id, label: o.label, count: ov.length, names: p.anonymous ? [] : ov.map((v) => v.name) };
+        }),
+    };
+  };
 
   return visible.map((a) => {
     const aud = announcementAudience(a);
@@ -106,10 +186,25 @@ export async function getAnnouncements(user: SessionUser, opts: { limit?: number
         content: c.content,
         createdAt: c.createdAt,
         editedAt: c.updatedAt,
+        parentId: c.parentId,
+        // A quién responde (solo si responde a otra respuesta del hilo)
+        replyToName: c.replyToId && c.replyToId !== c.parentId ? (commentAuthor.get(c.replyToId) ?? null) : null,
         // Solo quien lo escribió lo edita; lo borra quien lo escribió o la directiva (y el admin)
         canEdit: c.userId === user.id,
         canDelete: c.userId === user.id || user.isDirectiva,
       })),
+      poll: pollOf(a.id),
+      files: files
+        .filter((f) => f.entityId === a.id)
+        .map((f) => ({
+          id: f.id,
+          fileName: f.fileName,
+          mimeType: f.mimeType,
+          size: f.size,
+          uploaderName: f.uploaderName,
+          // Un archivo solo lo borra quien lo subió, o el admin
+          canDelete: f.uploadedBy === user.id || user.isAdmin,
+        })),
       areaIds: aud.areaIds,
       roles: aud.roles,
       audience: recipientLabels(lookup, aud.areaIds, aud.roles),

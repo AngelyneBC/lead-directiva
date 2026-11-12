@@ -204,6 +204,35 @@ CREATE TABLE IF NOT EXISTS announcement_comments (
 ALTER TABLE announcement_comments ADD COLUMN IF NOT EXISTS updated_at timestamptz;
 CREATE INDEX IF NOT EXISTS announcement_comments_ann_idx ON announcement_comments (announcement_id, created_at);
 
+-- Comunicados: enlaces, respuestas en hilo y encuestas
+ALTER TABLE announcements ADD COLUMN IF NOT EXISTS links jsonb NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE announcement_comments ADD COLUMN IF NOT EXISTS parent_id   uuid REFERENCES announcement_comments(id) ON DELETE CASCADE;
+ALTER TABLE announcement_comments ADD COLUMN IF NOT EXISTS reply_to_id uuid REFERENCES announcement_comments(id) ON DELETE SET NULL;
+CREATE TABLE IF NOT EXISTS announcement_polls (
+  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  announcement_id uuid NOT NULL UNIQUE REFERENCES announcements(id) ON DELETE CASCADE,
+  question        text NOT NULL,
+  multiple        boolean NOT NULL DEFAULT false,
+  anonymous       boolean NOT NULL DEFAULT false,
+  closed          boolean NOT NULL DEFAULT false,
+  created_at      timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS announcement_poll_options (
+  id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  poll_id    uuid NOT NULL REFERENCES announcement_polls(id) ON DELETE CASCADE,
+  label      text NOT NULL,
+  sort_order integer NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS announcement_poll_options_poll_idx ON announcement_poll_options (poll_id);
+CREATE TABLE IF NOT EXISTS announcement_poll_votes (
+  poll_id    uuid NOT NULL REFERENCES announcement_polls(id) ON DELETE CASCADE,
+  option_id  uuid NOT NULL REFERENCES announcement_poll_options(id) ON DELETE CASCADE,
+  user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (option_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS announcement_poll_votes_poll_idx ON announcement_poll_votes (poll_id, user_id);
+
 -- Inicio de sesión con correo + contraseña (además de Google)
 ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash       text;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS password_changed_at timestamptz;

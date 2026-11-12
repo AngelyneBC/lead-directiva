@@ -73,8 +73,18 @@ export default async function AnnouncementsPage() {
                 )}
               </div>
               <AnnouncementContent
-                initial={{ id: a.id, title: a.title, body: a.body, areaIds: a.areaIds, roles: a.roles, pinned: a.pinned }}
+                initial={{
+                  id: a.id,
+                  title: a.title,
+                  body: a.body,
+                  areaIds: a.areaIds,
+                  roles: a.roles,
+                  pinned: a.pinned,
+                  links: a.links,
+                  poll: a.poll,
+                }}
                 bodyHtml={renderRichText(a.body)}
+                files={a.files}
                 canEdit={a.canEdit}
                 canChangeAudience={a.canChangeAudience}
                 // Áreas inactivas a las que ya iba el comunicado: se mantienen como opción
@@ -97,6 +107,8 @@ export default async function AnnouncementsPage() {
                   raw: c.canEdit ? c.content : null,
                   editedAt: c.editedAt ? formatDateTime(c.editedAt) : null,
                   canDelete: c.canDelete,
+                  parentId: c.parentId,
+                  replyToName: c.replyToName,
                 }))}
               />
             </Card>

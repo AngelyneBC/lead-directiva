@@ -4,13 +4,12 @@ import { revalidatePath } from "next/cache";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { attachments, fileBlobs } from "@/db/schema";
+import { attachments } from "@/db/schema";
 import { actionUser } from "@/lib/auth/session";
 import { attachmentAccess } from "@/lib/services/access";
 import { logActivity } from "@/lib/services/activity";
+import { MAX_FILE_BYTES, storeAttachment } from "@/lib/services/files";
 import { assert, errorMessage, str, uuid, type ActionState } from "./_shared";
-
-const MAX_FILE_BYTES = 4 * 1024 * 1024;
 
 const entitySchema = z.enum(["task", "event", "request", "announcement"]);
 const PATHS: Record<z.infer<typeof entitySchema>, string> = {
@@ -32,19 +31,7 @@ export async function uploadAttachment(_prev: ActionState, fd: FormData): Promis
     const access = await attachmentAccess(user, entityType, entityId);
     assert(access.canUpload, "No puedes adjuntar archivos aquí.");
 
-    const data = Buffer.from(await file.arrayBuffer()).toString("base64");
-    const [a] = await db
-      .insert(attachments)
-      .values({
-        entityType,
-        entityId,
-        fileName: file.name.slice(0, 200),
-        mimeType: file.type || "application/octet-stream",
-        size: file.size,
-        uploadedBy: user.id,
-      })
-      .returning({ id: attachments.id });
-    await db.insert(fileBlobs).values({ attachmentId: a.id, data });
+    await storeAttachment({ entityType, entityId, file, userId: user.id });
     await logActivity({
       userId: user.id,
       action: "attached",

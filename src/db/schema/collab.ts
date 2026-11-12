@@ -1,4 +1,16 @@
-import { pgTable, uuid, text, boolean, timestamp, date, index, primaryKey } from "drizzle-orm/pg-core";
+import {
+  pgTable,
+  uuid,
+  text,
+  boolean,
+  timestamp,
+  date,
+  index,
+  primaryKey,
+  integer,
+  jsonb,
+  type AnyPgColumn,
+} from "drizzle-orm/pg-core";
 import { relations, sql } from "drizzle-orm";
 import { requestStatusEnum, requestTypeEnum, userRoleEnum } from "./enums";
 import { areas } from "./areas";
@@ -18,6 +30,8 @@ export const announcements = pgTable("announcements", {
   areaIds: uuid("area_ids").array().notNull().default(sql`'{}'::uuid[]`),
   roles: userRoleEnum("roles").array().notNull().default(sql`'{}'::user_role[]`),
   pinned: boolean("pinned").notNull().default(false),
+  /** Enlaces adjuntos (Drive, Docs, Sheets…) */
+  links: jsonb("links").$type<{ url: string; title: string }[]>().notNull().default(sql`'[]'::jsonb`),
   createdBy: uuid("created_by").references(() => users.id),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -48,11 +62,61 @@ export const announcementComments = pgTable(
       .references(() => announcements.id, { onDelete: "cascade" }),
     userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
     content: text("content").notNull(),
+    /** Respuesta: comentario principal del hilo (null = comentario principal) */
+    parentId: uuid("parent_id").references((): AnyPgColumn => announcementComments.id, { onDelete: "cascade" }),
+    /** Comentario al que responde directamente (puede ser otra respuesta del hilo) */
+    replyToId: uuid("reply_to_id").references((): AnyPgColumn => announcementComments.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     /** Última edición (null = nunca se editó) */
     updatedAt: timestamp("updated_at", { withTimezone: true }),
   },
   (t) => [index("announcement_comments_ann_idx").on(t.announcementId, t.createdAt)]
+);
+
+/** Encuesta de un comunicado (una por comunicado) */
+export const announcementPolls = pgTable("announcement_polls", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  announcementId: uuid("announcement_id")
+    .notNull()
+    .unique()
+    .references(() => announcements.id, { onDelete: "cascade" }),
+  question: text("question").notNull(),
+  /** Se pueden elegir varias opciones */
+  multiple: boolean("multiple").notNull().default(false),
+  /** No se muestra quién votó qué */
+  anonymous: boolean("anonymous").notNull().default(false),
+  closed: boolean("closed").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const announcementPollOptions = pgTable(
+  "announcement_poll_options",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    pollId: uuid("poll_id")
+      .notNull()
+      .references(() => announcementPolls.id, { onDelete: "cascade" }),
+    label: text("label").notNull(),
+    sortOrder: integer("sort_order").notNull().default(0),
+  },
+  (t) => [index("announcement_poll_options_poll_idx").on(t.pollId)]
+);
+
+export const announcementPollVotes = pgTable(
+  "announcement_poll_votes",
+  {
+    pollId: uuid("poll_id")
+      .notNull()
+      .references(() => announcementPolls.id, { onDelete: "cascade" }),
+    optionId: uuid("option_id")
+      .notNull()
+      .references(() => announcementPollOptions.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.optionId, t.userId] }), index("announcement_poll_votes_poll_idx").on(t.pollId, t.userId)]
 );
 
 /**

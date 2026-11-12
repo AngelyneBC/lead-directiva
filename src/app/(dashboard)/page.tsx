@@ -15,6 +15,7 @@ import { ReviewBox } from "@/components/tasks/review-box";
 import { SubareaBoard } from "@/components/areas/subarea-board";
 import { getSubareas } from "@/lib/queries/subareas";
 import { cn } from "@/lib/utils";
+import { richToPlain } from "@/lib/rich-text";
 
 export default async function DashboardPage() {
   const user = await requireUser();
@@ -316,7 +317,7 @@ export default async function DashboardPage() {
                   <li key={n.id}>
                     <Link href={`/comunicados#${n.id}`} className="block px-5 py-3 hover:bg-zinc-50/70">
                       <p className="truncate text-sm font-medium text-zinc-900">{n.title}</p>
-                      <p className="mt-0.5 line-clamp-2 text-xs text-zinc-500">{n.body}</p>
+                      <p className="mt-0.5 line-clamp-2 text-xs text-zinc-500">{richToPlain(n.body)}</p>
                       <p className="mt-1 text-[11px] text-zinc-400">
                         {n.authorName} · {formatRelative(n.createdAt)}
                       </p>

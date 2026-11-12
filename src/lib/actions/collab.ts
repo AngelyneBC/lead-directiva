@@ -2,10 +2,24 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { and, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { announcementComments, announcementReactions, announcements, areas, attachments, notifications, requestComments, requests, userRoles, users } from "@/db/schema";
+import {
+  announcementComments,
+  announcementPollOptions,
+  announcementPollVotes,
+  announcementPolls,
+  announcementReactions,
+  announcements,
+  areas,
+  attachments,
+  notifications,
+  requestComments,
+  requests,
+  userRoles,
+  users,
+} from "@/db/schema";
 import { actionUser } from "@/lib/auth/session";
 import {
   announcementAudience,
@@ -16,6 +30,8 @@ import {
   ROLE_LABELS,
 } from "@/lib/auth/permissions";
 import { cleanRichText } from "@/lib/rich-text-server";
+import { parseLinks } from "@/lib/links";
+import { MAX_FILE_BYTES, storeAttachment } from "@/lib/services/files";
 import { isRichHtml, richToPlain } from "@/lib/rich-text";
 import { getRequestTargets } from "@/lib/queries/requests";
 import { announcementAccess, requestAccess } from "@/lib/services/access";
@@ -294,6 +310,38 @@ function textChanged(old: { title: string; body: string }, title: string, body: 
   return words(old.body) !== words(body.html);
 }
 
+/** Encuesta del formulario (null si no se agregó). Lanza error si está incompleta. */
+function parsePoll(fd: FormData) {
+  if (fd.get("poll") !== "on") return null;
+  const question = str(fd, "pollQuestion");
+  assert(question.length >= 3, "Escribe la pregunta de la encuesta.");
+  assert(question.length <= 200, "La pregunta de la encuesta es demasiado larga.");
+  const options = [...new Set(list(fd, "pollOption").map((o) => o.trim()).filter(Boolean))];
+  assert(options.length >= 2, "La encuesta necesita al menos 2 opciones.");
+  assert(options.length <= 10, "La encuesta puede tener hasta 10 opciones.");
+  assert(options.every((o) => o.length <= 100), "Cada opción puede tener hasta 100 caracteres.");
+  return { question, options, multiple: fd.get("pollMultiple") === "on", anonymous: fd.get("pollAnonymous") === "on" };
+}
+
+async function insertPoll(announcementId: string, poll: NonNullable<ReturnType<typeof parsePoll>>) {
+  const [p] = await db
+    .insert(announcementPolls)
+    .values({ announcementId, question: poll.question, multiple: poll.multiple, anonymous: poll.anonymous })
+    .returning({ id: announcementPolls.id });
+  await db
+    .insert(announcementPollOptions)
+    .values(poll.options.map((label, i) => ({ pollId: p.id, label, sortOrder: i })));
+}
+
+/** Archivos elegidos al publicar (máximo 5, hasta 4 MB entre todos) */
+function pickFiles(fd: FormData) {
+  const files = fd.getAll("files").filter((f): f is File => f instanceof File && f.size > 0);
+  assert(files.length <= 5, "Puedes adjuntar hasta 5 archivos al publicar.");
+  const total = files.reduce((n, f) => n + f.size, 0);
+  assert(total <= MAX_FILE_BYTES, "Los archivos superan los 4 MB en total. Compártelos mejor como enlace de Drive.");
+  return files;
+}
+
 export async function saveAnnouncement(_prev: ActionState, fd: FormData): Promise<ActionState> {
   try {
     const user = await actionUser();
@@ -305,11 +353,15 @@ export async function saveAnnouncement(_prev: ActionState, fd: FormData): Promis
     if (body.html.length > 40000) return { error: "El comunicado es demasiado largo." };
     let { areaIds, roles } = await pickAudience(fd, "areaIds", "roles");
     const pinned = fd.get("pinned") === "on";
+    const parsedLinks = parseLinks(list(fd, "linkUrl"), fd.getAll("linkTitle").map(String));
+    if (parsedLinks.error) return { error: parsedLinks.error };
+    const links = parsedLinks.links;
+    const poll = parsePoll(fd);
 
     if (id) {
       const access = await announcementAccess(user, id);
       assert(access?.canEdit, "Solo quien publicó el comunicado puede editarlo.");
-      // Solo la directiva y quien lo publicó pueden cambiar a quién va
+      // Solo quien lo publicó puede cambiar a quién va
       if (!canChangeAnnouncementAudience(user, access.announcement))
         ({ areaIds, roles } = announcementAudience(access.announcement));
       await db
@@ -321,10 +373,26 @@ export async function saveAnnouncement(_prev: ActionState, fd: FormData): Promis
           areaIds,
           roles,
           pinned,
+          links,
           // "(editado)" solo cuando cambia el título o el texto (no al fijarlo o cambiar destinatarios)
           ...(textChanged(access.announcement, title, body) ? { updatedAt: new Date() } : {}),
         })
         .where(eq(announcements.id, id));
+
+      // Encuesta: se puede cambiar o quitar mientras no tenga votos
+      const [existing] = await db
+        .select({ id: announcementPolls.id })
+        .from(announcementPolls)
+        .where(eq(announcementPolls.announcementId, id))
+        .limit(1);
+      const [votes] = existing
+        ? await db.select({ n: sql<number>`count(*)::int` }).from(announcementPollVotes).where(eq(announcementPollVotes.pollId, existing.id))
+        : [{ n: 0 }];
+      if (!votes.n) {
+        if (existing) await db.delete(announcementPolls).where(eq(announcementPolls.id, existing.id));
+        if (poll) await insertPoll(id, poll);
+      }
+
       await logActivity({
         userId: user.id,
         action: "updated",
@@ -334,13 +402,21 @@ export async function saveAnnouncement(_prev: ActionState, fd: FormData): Promis
         areaId: areaIds[0] ?? null,
       });
     } else {
+      const files = pickFiles(fd);
       const [a] = await db
         .insert(announcements)
-        .values({ title, body: body.html, areaIds, roles, pinned, createdBy: user.id })
+        .values({ title, body: body.html, areaIds, roles, pinned, links, createdBy: user.id })
         .returning({ id: announcements.id });
+      if (poll) await insertPoll(a.id, poll);
+      for (const file of files) await storeAttachment({ entityType: "announcement", entityId: a.id, file, userId: user.id });
       await notify(
         await audienceMembers(areaIds, roles),
-        { type: "announcement", title: `Nuevo comunicado: ${title}`, body: body.text.slice(0, 140), link: `/comunicados#${a.id}` },
+        {
+          type: "announcement",
+          title: `${poll ? "Nueva encuesta" : "Nuevo comunicado"}: ${title}`,
+          body: body.text.slice(0, 140),
+          link: `/comunicados#${a.id}`,
+        },
         user.id
       );
       await logActivity({
@@ -360,6 +436,50 @@ export async function saveAnnouncement(_prev: ActionState, fd: FormData): Promis
   }
 }
 
+/** Votar en una encuesta (reemplaza el voto anterior; sin opciones = quitar el voto) */
+export async function votePoll(pollId: string, optionIds: string[]): Promise<ActionState> {
+  try {
+    const user = await actionUser();
+    const [p] = await db.select().from(announcementPolls).where(eq(announcementPolls.id, uuid.parse(pollId))).limit(1);
+    if (!p) return { error: "La encuesta ya no existe." };
+    const access = await announcementAccess(user, p.announcementId);
+    assert(access?.canView, "No puedes ver este comunicado.");
+    assert(!p.closed, "La encuesta ya está cerrada.");
+    const chosen = [...new Set(optionIds)].filter((x) => uuid.safeParse(x).success);
+    assert(p.multiple || chosen.length <= 1, "En esta encuesta solo puedes elegir una opción.");
+    if (chosen.length) {
+      const valid = await db
+        .select({ id: announcementPollOptions.id })
+        .from(announcementPollOptions)
+        .where(and(eq(announcementPollOptions.pollId, p.id), inArray(announcementPollOptions.id, chosen)));
+      assert(valid.length === chosen.length, "Opción no válida.");
+    }
+    await db.delete(announcementPollVotes).where(and(eq(announcementPollVotes.pollId, p.id), eq(announcementPollVotes.userId, user.id)));
+    if (chosen.length)
+      await db.insert(announcementPollVotes).values(chosen.map((optionId) => ({ pollId: p.id, optionId, userId: user.id })));
+    revalidatePath("/comunicados");
+    return { ok: true };
+  } catch (e) {
+    return { error: errorMessage(e, "No se pudo guardar tu voto.") };
+  }
+}
+
+/** Cerrar o reabrir una encuesta: solo quien publicó el comunicado */
+export async function setPollClosed(pollId: string, closed: boolean): Promise<ActionState> {
+  try {
+    const user = await actionUser();
+    const [p] = await db.select().from(announcementPolls).where(eq(announcementPolls.id, uuid.parse(pollId))).limit(1);
+    if (!p) return { error: "La encuesta ya no existe." };
+    const access = await announcementAccess(user, p.announcementId);
+    assert(access?.canEdit, "Solo quien publicó el comunicado puede cerrar la encuesta.");
+    await db.update(announcementPolls).set({ closed }).where(eq(announcementPolls.id, p.id));
+    revalidatePath("/comunicados");
+    return { ok: true };
+  } catch (e) {
+    return { error: errorMessage(e, "No se pudo actualizar la encuesta.") };
+  }
+}
+
 /** Comentar un comunicado: cualquiera que pueda verlo */
 export async function addAnnouncementComment(_prev: ActionState, fd: FormData): Promise<ActionState> {
   try {
@@ -370,9 +490,54 @@ export async function addAnnouncementComment(_prev: ActionState, fd: FormData): 
     const content = cleanRichText(str(fd, "content"));
     if (!content) return { error: "Escribe tu comentario." };
     if (content.html.length > 10000) return { error: "El comentario es demasiado largo." };
-    await db.insert(announcementComments).values({ announcementId: id, userId: user.id, content: content.html });
-    // Aviso a quien publicó el comunicado (no a quien comenta)
-    if (access.announcement.createdBy)
+
+    // Respuesta: se cuelga del comentario principal del hilo, y recuerda a qué comentario responde
+    const replyTo = str(fd, "replyToId");
+    let parentId: string | null = null;
+    let replyToId: string | null = null;
+    let notifyIds: string[] = [];
+    if (replyTo) {
+      const [target] = await db
+        .select({
+          id: announcementComments.id,
+          parentId: announcementComments.parentId,
+          userId: announcementComments.userId,
+          announcementId: announcementComments.announcementId,
+        })
+        .from(announcementComments)
+        .where(eq(announcementComments.id, uuid.parse(replyTo)))
+        .limit(1);
+      if (!target || target.announcementId !== id) return { error: "Ese comentario ya no existe." };
+      parentId = target.parentId ?? target.id;
+      replyToId = target.id;
+      // Aviso a quien escribió el comentario respondido y a quien inició el hilo
+      const [root] = target.parentId
+        ? await db
+            .select({ userId: announcementComments.userId })
+            .from(announcementComments)
+            .where(eq(announcementComments.id, target.parentId))
+            .limit(1)
+        : [{ userId: target.userId }];
+      notifyIds = [target.userId, root?.userId].filter((x): x is string => !!x);
+    }
+
+    await db
+      .insert(announcementComments)
+      .values({ announcementId: id, userId: user.id, content: content.html, parentId, replyToId });
+
+    if (replyToId)
+      await notify(
+        notifyIds,
+        {
+          type: "announcement",
+          title: `${user.fullName} respondió tu comentario en “${access.announcement.title}”`,
+          body: content.text.slice(0, 140),
+          link: `/comunicados#${id}`,
+        },
+        user.id
+      );
+    // Comentario nuevo (no respuesta): aviso a quien publicó el comunicado
+    else if (access.announcement.createdBy)
       await notify(
         [access.announcement.createdBy],
         {
