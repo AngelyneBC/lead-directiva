@@ -25,6 +25,7 @@ import {
   announcementAudience,
   can,
   canChangeAnnouncementAudience,
+  canPinAnnouncements,
   REQUEST_ROLES,
   requestDestinations,
   ROLE_LABELS,
@@ -352,7 +353,9 @@ export async function saveAnnouncement(_prev: ActionState, fd: FormData): Promis
     if (!body || body.text.length < 3) return { error: "Escribe el contenido." };
     if (body.html.length > 40000) return { error: "El comunicado es demasiado largo." };
     let { areaIds, roles } = await pickAudience(fd, "areaIds", "roles");
-    const pinned = fd.get("pinned") === "on";
+    // Solo la directiva fija comunicados; para el resto se mantiene como estaba (o sin fijar)
+    const wantsPin = fd.get("pinned") === "on";
+    let pinned = canPinAnnouncements(user) ? wantsPin : false;
     const parsedLinks = parseLinks(list(fd, "linkUrl"), fd.getAll("linkTitle").map(String));
     if (parsedLinks.error) return { error: parsedLinks.error };
     const links = parsedLinks.links;
@@ -364,6 +367,7 @@ export async function saveAnnouncement(_prev: ActionState, fd: FormData): Promis
       // Solo quien lo publicó puede cambiar a quién va
       if (!canChangeAnnouncementAudience(user, access.announcement))
         ({ areaIds, roles } = announcementAudience(access.announcement));
+      if (!canPinAnnouncements(user)) pinned = access.announcement.pinned;
       await db
         .update(announcements)
         .set({

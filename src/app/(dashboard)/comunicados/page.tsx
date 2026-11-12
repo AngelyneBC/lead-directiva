@@ -1,6 +1,6 @@
 import { Megaphone, Pin, Trash2 } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
-import { can, REQUEST_ROLES } from "@/lib/auth/permissions";
+import { can, canPinAnnouncements, REQUEST_ROLES } from "@/lib/auth/permissions";
 import { getActiveAreas } from "@/lib/queries/common";
 import { getAnnouncements } from "@/lib/queries/collab";
 import { deleteAnnouncement } from "@/lib/actions/collab";
@@ -23,7 +23,7 @@ export default async function AnnouncementsPage() {
     <div className="mx-auto max-w-3xl">
       <PageHeader title="Comunicados" description="Anuncios oficiales para toda la organización, para una o varias áreas o para la directiva." />
       <div className="space-y-4">
-        {canAnnounce && <AnnouncementForm areas={areas} roles={roles} />}
+        {canAnnounce && <AnnouncementForm areas={areas} roles={roles} canPin={canPinAnnouncements(user)} />}
         {list.length === 0 ? (
           <Card>
             <EmptyState icon={<Megaphone className="size-10" />} title="Todavía no hay comunicados" />
@@ -87,6 +87,7 @@ export default async function AnnouncementsPage() {
                 files={a.files}
                 canEdit={a.canEdit}
                 canChangeAudience={a.canChangeAudience}
+                canPin={canPinAnnouncements(user)}
                 // Áreas inactivas a las que ya iba el comunicado: se mantienen como opción
                 areas={[
                   ...areas,

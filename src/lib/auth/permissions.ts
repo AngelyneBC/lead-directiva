@@ -422,9 +422,14 @@ export function canEditAnnouncement(user: SessionUser, a: AnnouncementLike) {
   return !!a.createdBy && a.createdBy === user.id;
 }
 
-/** Borrar un comunicado: quien lo publicó, o la directiva / admin (moderación) */
+/** Borrar un comunicado: quien lo publicó, o el admin */
 export function canDeleteAnnouncement(user: SessionUser, a: AnnouncementLike) {
-  return canEditAnnouncement(user, a) || user.isDirectiva;
+  return canEditAnnouncement(user, a) || user.isAdmin;
+}
+
+/** Fijar comunicados arriba: admin, Presidencia, Vicepresidencia y Chief of Staff */
+export function canPinAnnouncements(user: SessionUser) {
+  return user.isDirectiva || user.isAdmin;
 }
 
 /** Cambiar a quién va un comunicado: solo quien lo publicó */

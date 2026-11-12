@@ -56,6 +56,7 @@ function Fields({
   roles,
   initial,
   canChangeAudience,
+  canPin,
   onCancel,
   submitText,
   pendingText,
@@ -65,6 +66,7 @@ function Fields({
   roles: string[];
   initial?: Initial;
   canChangeAudience: boolean;
+  canPin: boolean;
   onCancel: () => void;
   submitText: string;
   pendingText: string;
@@ -267,9 +269,11 @@ function Fields({
         </div>
       )}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <label className="flex items-center gap-2 text-sm text-zinc-700">
-          <input type="checkbox" name="pinned" defaultChecked={initial?.pinned} className="size-4 accent-brand-600" /> Fijar arriba
-        </label>
+        {canPin && (
+          <label className="flex items-center gap-2 text-sm text-zinc-700">
+            <input type="checkbox" name="pinned" defaultChecked={initial?.pinned} className="size-4 accent-brand-600" /> Fijar arriba
+          </label>
+        )}
         <div className="flex gap-2 sm:ml-auto">
           <button type="button" onClick={onCancel} className="rounded-lg px-4 py-2 text-sm font-medium text-zinc-600 hover:bg-zinc-100">
             Cancelar
@@ -282,7 +286,7 @@ function Fields({
   );
 }
 
-export function AnnouncementForm({ areas, roles }: { areas: Area[]; roles: string[] }) {
+export function AnnouncementForm({ areas, roles, canPin }: { areas: Area[]; roles: string[]; canPin: boolean }) {
   const [state, action] = useActionState(saveAnnouncement, undefined);
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -306,6 +310,7 @@ export function AnnouncementForm({ areas, roles }: { areas: Area[]; roles: strin
         areas={areas}
         roles={roles}
         canChangeAudience
+        canPin={canPin}
         onCancel={() => setOpen(false)}
         submitText="Publicar"
         pendingText="Publicando…"
@@ -328,6 +333,7 @@ export function AnnouncementContent({
   files,
   canEdit,
   canChangeAudience,
+  canPin,
   areas,
   roles,
 }: {
@@ -336,6 +342,7 @@ export function AnnouncementContent({
   files: FileItem[];
   canEdit: boolean;
   canChangeAudience: boolean;
+  canPin: boolean;
   areas: Area[];
   roles: string[];
 }) {
@@ -356,6 +363,7 @@ export function AnnouncementContent({
             roles={roles}
             initial={initial}
             canChangeAudience={canChangeAudience}
+            canPin={canPin}
             onCancel={() => setEditing(false)}
             submitText="Guardar cambios"
             pendingText="Guardando…"
@@ -388,13 +396,13 @@ export function AnnouncementContent({
       <RichTextView html={bodyHtml} className="mt-1.5" />
       <LinkList links={initial.links} />
       {images.length > 0 && (
-        <div className={`mt-3 grid gap-2 ${images.length > 1 ? "grid-cols-2" : ""}`}>
+        <div className={images.length > 1 ? "mt-3 grid grid-cols-2 gap-2" : "mt-3"}>
           {images.map((f) => (
             <a
               key={f.id}
               href={`/api/files/${f.id}`}
               target="_blank"
-              className={`overflow-hidden rounded-xl border border-zinc-200 bg-zinc-50 ${images.length > 1 ? "block" : "inline-block max-w-full"}`}
+              className={images.length > 1 ? "block overflow-hidden rounded-xl" : "inline-block max-w-full"}
               title={f.fileName}
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -403,7 +411,7 @@ export function AnnouncementContent({
                 alt={f.fileName}
                 loading="lazy"
                 // Una sola imagen: a su tamaño real (sin agrandarla), como máximo 288 px de alto
-                className={images.length > 1 ? "aspect-square w-full object-cover" : "block h-auto max-h-72 w-auto max-w-full"}
+                className={images.length > 1 ? "aspect-square w-full object-cover" : "block h-auto max-h-72 w-auto max-w-full rounded-xl"}
               />
             </a>
           ))}
