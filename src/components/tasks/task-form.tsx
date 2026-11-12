@@ -30,7 +30,13 @@ export function TaskForm({
   teams = [],
   subareas = [],
   cancelHref,
+  lockArea = false,
+  directivaAreaId,
 }: {
+  /** El área ya está definida (tarea creada desde un equipo, o la persona tiene una sola área): no se elige */
+  lockArea?: boolean;
+  /** Directiva Superior: sin subáreas y solo se asigna a líderes y sublíderes de los equipos */
+  directivaAreaId?: string;
   values: TaskFormValues;
   areas: { id: string; name: string }[];
   users: PickerUser[];
@@ -43,7 +49,30 @@ export function TaskForm({
   const [subareaId, setSubareaId] = useState(values.subareaId ?? "");
   const [assignees, setAssignees] = useState<string[]>(values.assignees);
   const [pickerKey, setPickerKey] = useState(0);
-  const areaSubs = subareas.filter((s) => s.areaId === areaId);
+  const isDirectiva = !!directivaAreaId && areaId === directivaAreaId;
+  // Directiva Superior: primero sus integrantes (tareas propias: propuestas a revisar, reuniones…),
+  // luego líderes y sublíderes con el nombre de su equipo
+  const DS_LABEL = { presidencia: "Presidencia", vicepresidencia: "Vicepresidencia", chief_of_staff: "Chief of Staff" } as const;
+  const DS_ORDER = ["presidencia", "vicepresidencia", "chief_of_staff"];
+  const areaName = (id: string) => areas.find((a) => a.id === id)?.name;
+  const pickable = isDirectiva
+    ? [
+        ...users
+          .filter((u) => u.dsRole)
+          .sort((a, b) => DS_ORDER.indexOf(a.dsRole!) - DS_ORDER.indexOf(b.dsRole!))
+          .map((u) => ({ ...u, tag: DS_LABEL[u.dsRole!], group: "Directiva Superior" })),
+        ...users
+          .filter((u) => !u.dsRole && (u.leads || assignees.includes(u.id)))
+          .map((u) => ({
+            ...u,
+            tag: (u.leadAreaIds ?? []).map(areaName).filter(Boolean).join(" · ") || undefined,
+            group: "Líderes y sublíderes",
+          }))
+          .sort((a, b) => (a.tag ?? "").localeCompare(b.tag ?? "") || a.fullName.localeCompare(b.fullName)),
+      ]
+    : users;
+  const areaSubs = isDirectiva ? [] : subareas.filter((s) => s.areaId === areaId);
+  const lockedName = lockArea ? areas.find((a) => a.id === areaId)?.name : undefined;
   const sub = areaSubs.find((s) => s.id === subareaId);
   const pending = sub ? sub.memberIds.filter((id) => !assignees.includes(id) && users.some((u) => u.id === id)) : [];
 
@@ -71,6 +100,15 @@ export function TaskForm({
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label className="label" htmlFor="areaId">Área</label>
+              {lockedName ? (
+                <>
+                  <input type="hidden" name="areaId" value={areaId} />
+                  <p className="field flex items-center gap-2 bg-brand-50/60 font-medium text-brand-900">
+                    <span className="size-2 rounded-full bg-accent-magenta" />
+                    {lockedName}
+                  </p>
+                </>
+              ) : (
               <select
                 id="areaId"
                 name="areaId"
@@ -88,7 +126,9 @@ export function TaskForm({
                   </option>
                 ))}
               </select>
+              )}
             </div>
+            {!isDirectiva && (
             <div>
               <label className="label" htmlFor="subareaId">Subárea</label>
               <select
@@ -111,6 +151,7 @@ export function TaskForm({
                 ))}
               </select>
             </div>
+            )}
           </div>
         )}
         <div>
@@ -127,14 +168,19 @@ export function TaskForm({
             )}
           </div>
           <UserPicker
-            key={pickerKey}
-            users={users}
+            key={`${pickerKey}-${isDirectiva}`}
+            users={pickable}
             name="assignees"
             defaultValue={assignees}
-            placeholder="Buscar personas de tu equipo…"
-            teams={teams}
+            placeholder={isDirectiva ? "Buscar en la directiva, líderes y sublíderes…" : "Buscar personas de tu equipo…"}
+            teams={isDirectiva ? [] : teams}
             onChange={setAssignees}
           />
+          {isDirectiva && (
+            <p className="mt-1 text-xs text-zinc-500">
+              Tareas propias de la directiva (propuestas por revisar, reuniones…) o para líderes y sublíderes de los equipos.
+            </p>
+          )}
           {sub && <p className="mt-1 text-xs text-zinc-500">Al elegir una subárea se agregan sus integrantes. Puedes quitar a quien no corresponda.</p>}
         </div>
       </div>

@@ -1,6 +1,6 @@
 import { Megaphone, Pin, Trash2 } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
-import { can, canPinAnnouncements, REQUEST_ROLES } from "@/lib/auth/permissions";
+import { can, canPinAnnouncements, isDirectivaSuperior, LEADER_AUDIENCE_ROLES, REQUEST_ROLES } from "@/lib/auth/permissions";
 import { getActiveAreas } from "@/lib/queries/common";
 import { getAnnouncements } from "@/lib/queries/collab";
 import { deleteAnnouncement } from "@/lib/actions/collab";
@@ -17,7 +17,8 @@ export default async function AnnouncementsPage() {
   const user = await requireUser();
   const [list, areas] = await Promise.all([getAnnouncements(user), getActiveAreas()]);
   const canAnnounce = can(user, "announce");
-  const roles = REQUEST_ROLES as string[];
+  // Directiva Superior puede además enviar solo a líderes y sublíderes de todas las áreas
+  const roles = [...REQUEST_ROLES, ...(isDirectivaSuperior(user) ? LEADER_AUDIENCE_ROLES : [])] as string[];
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -42,7 +43,20 @@ export default async function AnnouncementsPage() {
                   </span>
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold text-brand-900">{a.authorName ?? "—"}</p>
+                  <p className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-brand-900">
+                    {a.authorName ?? "—"}
+                    {a.authorTag && (
+                      <span
+                        className={
+                          a.authorTag.directiva
+                            ? "rounded-full bg-brand-800 px-2 py-0.5 text-[11px] font-semibold text-white"
+                            : "rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-medium text-brand-800 ring-1 ring-brand-100"
+                        }
+                      >
+                        {a.authorTag.label}
+                      </span>
+                    )}
+                  </p>
                   <p className="text-xs text-zinc-500">
                     {formatDateTime(a.createdAt)}
                     {a.edited && (

@@ -4,6 +4,7 @@ import { can } from "@/lib/auth/permissions";
 import { getActiveAreas, getActiveUsers, teamAreasFor, teamFor } from "@/lib/queries/common";
 import { getTaskDetail } from "@/lib/queries/tasks";
 import { getSubareaOptions } from "@/lib/queries/subareas";
+import { DIRECTIVA_SLUG } from "@/lib/queries/areas";
 import { TaskForm } from "@/components/tasks/task-form";
 import { PageHeader } from "@/components/ui";
 
@@ -39,7 +40,9 @@ export default async function EditTaskPage({
         cancelHref={`/tareas/${id}`}
         areas={allowed}
         users={teamFor(user, users, task.assignees.map((a) => a.id))}
-        teams={teamAreasFor(user, areas)}
+        teams={teamAreasFor(user, areas.filter((a) => a.slug !== DIRECTIVA_SLUG))}
+        lockArea={!!task.areaId && !can(user, "manage_all_tasks") && allowed.length === 1}
+        directivaAreaId={areas.find((a) => a.slug === DIRECTIVA_SLUG)?.id}
         subareas={subs}
         values={{
           id,

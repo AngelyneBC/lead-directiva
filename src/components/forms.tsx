@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
+import { useActionState, useEffect, useMemo, useRef, useState, useTransition, type ReactNode, Fragment } from "react";
 import { useFormStatus } from "react-dom";
 import { Check, ChevronDown, Download, FileText, Loader2, Paperclip, Trash2, X } from "lucide-react";
 import { cn, formatBytes, initials } from "@/lib/utils";
@@ -82,7 +82,20 @@ export function ActionButton({
 
 /* ───────── Selector de personas (multi) ───────── */
 
-export type PickerUser = { id: string; fullName: string; email: string; avatarUrl: string | null; areaIds?: string[] };
+export type PickerUser = {
+  id: string;
+  fullName: string;
+  email: string;
+  avatarUrl: string | null;
+  areaIds?: string[];
+  leads?: boolean;
+  leadAreaIds?: string[];
+  dsRole?: "presidencia" | "vicepresidencia" | "chief_of_staff";
+  /** Etiqueta corta junto al nombre (ej. su equipo) */
+  tag?: string;
+  /** Grupo en la lista (se muestra un título al cambiar de grupo) */
+  group?: string;
+};
 
 export function UserPicker({
   users,
@@ -211,9 +224,12 @@ export function UserPicker({
           {options.length === 0 ? (
             <p className="px-2 py-2 text-sm text-zinc-500">Sin resultados</p>
           ) : (
-            options.slice(0, 50).map((u) => (
+            options.slice(0, 50).map((u, i, arr) => (
+              <Fragment key={u.id}>
+              {u.group && u.group !== arr[i - 1]?.group && (
+                <p className="px-2 pt-2 pb-1 text-[11px] font-semibold tracking-wider text-brand-800 uppercase">{u.group}</p>
+              )}
               <button
-                key={u.id}
                 type="button"
                 onClick={() => {
                   setSelected((s) => [...s, u.id]);
@@ -224,11 +240,19 @@ export function UserPicker({
                 <span className="flex size-6 items-center justify-center rounded-full bg-brand-100 text-[10px] font-semibold text-brand-700">
                   {initials(u.fullName)}
                 </span>
-                <span className="min-w-0">
-                  <span className="block truncate text-sm text-zinc-800">{u.fullName}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-1.5">
+                    <span className="truncate text-sm text-zinc-800">{u.fullName}</span>
+                    {u.tag && (
+                      <span className="shrink-0 rounded-full bg-brand-50 px-2 py-0.5 text-[10px] font-medium text-brand-800 ring-1 ring-brand-100">
+                        {u.tag}
+                      </span>
+                    )}
+                  </span>
                   <span className="block truncate text-xs text-zinc-500">{u.email}</span>
                 </span>
               </button>
+              </Fragment>
             ))
           )}
         </div>

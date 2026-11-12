@@ -62,7 +62,13 @@ export async function getCurrentAreaStatuses(cycleId: string) {
 }
 
 /** Temas abiertos (dificultades y pedidos de apoyo no resueltos) */
+/** Filtro: oculta Directiva Superior a quien no la puede ver */
+async function visibleAreaCond() {
+  return (await seesRestrictedAreas()) ? undefined : eq(areas.restricted, false);
+}
+
 export async function getOpenIssues() {
+  const hide = await visibleAreaCond();
   return db
     .select({
       id: bitacoraEntries.id,
@@ -83,7 +89,8 @@ export async function getOpenIssues() {
           eq(bitacoraEntries.tipo, "dificultad"),
           eq(bitacoraEntries.tipo, "pedido_de_apoyo")
         ),
-        sql`coalesce(${bitacoraEntries.isResolved}, false) = false`
+        sql`coalesce(${bitacoraEntries.isResolved}, false) = false`,
+        hide
       )
     )
     .orderBy(asc(bitacoraEntries.date));
@@ -91,6 +98,7 @@ export async function getOpenIssues() {
 
 /** Entradas de bitácora de una semana concreta */
 export async function getBitacoraByWeek(cycleId: string, weekNumber: number) {
+  const hide = await visibleAreaCond();
   return db
     .select({
       id: bitacoraEntries.id,
@@ -113,7 +121,8 @@ export async function getBitacoraByWeek(cycleId: string, weekNumber: number) {
     .where(
       and(
         eq(bitacoraEntries.cycleId, cycleId),
-        eq(bitacoraEntries.weekNumber, weekNumber)
+        eq(bitacoraEntries.weekNumber, weekNumber),
+        hide
       )
     )
     .orderBy(desc(bitacoraEntries.date), desc(bitacoraEntries.createdAt));
@@ -121,6 +130,7 @@ export async function getBitacoraByWeek(cycleId: string, weekNumber: number) {
 
 /** Últimas N entradas de bitácora (para vista general) */
 export async function getRecentBitacora(limit = 30) {
+  const hide = await visibleAreaCond();
   return db
     .select({
       id: bitacoraEntries.id,
@@ -138,6 +148,7 @@ export async function getRecentBitacora(limit = 30) {
     })
     .from(bitacoraEntries)
     .innerJoin(areas, eq(bitacoraEntries.areaId, areas.id))
+    .where(hide)
     .orderBy(desc(bitacoraEntries.date), desc(bitacoraEntries.createdAt))
     .limit(limit);
 }
@@ -204,6 +215,7 @@ export async function getPendingDirectiveItems(
 
 /** Evolución de estados por semana (para la matriz de colores) */
 export async function getAreaEvolution(cycleId: string) {
+  const hide = await visibleAreaCond();
   return db
     .select({
       areaId: areaWeeklyStatus.areaId,
@@ -213,7 +225,7 @@ export async function getAreaEvolution(cycleId: string) {
     })
     .from(areaWeeklyStatus)
     .innerJoin(areas, eq(areaWeeklyStatus.areaId, areas.id))
-    .where(eq(areaWeeklyStatus.cycleId, cycleId))
+    .where(and(eq(areaWeeklyStatus.cycleId, cycleId), hide))
     .orderBy(asc(areas.sortOrder), asc(areaWeeklyStatus.weekNumber));
 }
 

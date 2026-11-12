@@ -3,7 +3,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { getCurrentUser } from "@/lib/auth/session";
 import { db } from "@/db";
 import { areas, calendarAccess, calendars, userRoles, users } from "@/db/schema";
-import { calendarLevel, can, ROLE_LABELS, type AccessLevel, type SessionUser } from "@/lib/auth/permissions";
+import { calendarLevel, can, seesRestrictedArea, ROLE_LABELS, type AccessLevel, type SessionUser } from "@/lib/auth/permissions";
 import type { UserRole } from "@/types";
 import { emailColumns, readEmail } from "@/lib/auth/email-crypto";
 
@@ -14,7 +14,7 @@ export type AreaLite = { id: string; name: string; slug: string; color: string }
 /** ¿La persona en sesión puede ver áreas reservadas (Directiva Superior)? Admin, Presidencia, VP y Chief of Staff */
 export const seesRestrictedAreas = cache(async () => {
   const u = await getCurrentUser();
-  return !!u && (u.isAdmin || u.roles.some((r) => r.role === "presidencia" || r.role === "vicepresidencia" || r.role === "chief_of_staff"));
+  return !!u && seesRestrictedArea(u);
 });
 
 export const getActiveAreas = cache(async (): Promise<AreaLite[]> => {
@@ -30,7 +30,8 @@ export const getActiveAreas = cache(async (): Promise<AreaLite[]> => {
 export const getAreaLookup = cache(async () => {
   const rows = await db
     .select({ id: areas.id, name: areas.name, color: areas.color, sortOrder: areas.sortOrder })
-    .from(areas);
+    .from(areas)
+    .where((await seesRestrictedAreas()) ? undefined : eq(areas.restricted, false));
   return new Map(rows.map((a) => [a.id, a]));
 });
 
@@ -47,10 +48,11 @@ export function recipientLabels(
     .filter((a): a is NonNullable<typeof a> => !!a)
     .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name))
     .map((a) => ({ key: a.id, name: a.name, color: a.color }));
-  const order: UserRole[] = ["presidencia", "vicepresidencia", "chief_of_staff"];
+  const order: UserRole[] = ["presidencia", "vicepresidencia", "chief_of_staff", "lider", "sublider"];
+  const plural: Partial<Record<UserRole, string>> = { lider: "Líderes", sublider: "Sublíderes" };
   const roleItems = [...roles]
     .sort((a, b) => order.indexOf(a) - order.indexOf(b))
-    .map((r) => ({ key: r, name: ROLE_LABELS[r], color: null }));
+    .map((r) => ({ key: r, name: plural[r] ?? ROLE_LABELS[r], color: null }));
   return [...roleItems, ...areaItems];
 }
 
@@ -61,6 +63,12 @@ export type UserLite = {
   avatarUrl: string | null;
   title: string | null;
   areaIds: string[];
+  /** Es líder o sublíder de algún área */
+  leads?: boolean;
+  /** Áreas donde es líder o sublíder */
+  leadAreaIds?: string[];
+  /** Rol en Directiva Superior, si tiene */
+  dsRole?: "presidencia" | "vicepresidencia" | "chief_of_staff";
 };
 
 /** Personas activas (para selectores de responsables / asignados) */
@@ -77,12 +85,23 @@ export const getActiveUsers = cache(async (): Promise<UserLite[]> => {
       .from(users)
       .where(eq(users.isActive, true))
       .orderBy(asc(users.fullName)),
-    db.select({ userId: userRoles.userId, areaId: userRoles.areaId }).from(userRoles),
+    db.select({ userId: userRoles.userId, areaId: userRoles.areaId, role: userRoles.role }).from(userRoles),
   ]);
   return rows.map(({ emailEnc, emailPlain, ...u }) => ({
     ...u,
     email: readEmail({ emailEnc, emailPlain }),
     areaIds: [...new Set(roles.filter((r) => r.userId === u.id && r.areaId).map((r) => r.areaId as string))],
+    leads: roles.some((r) => r.userId === u.id && (r.role === "lider" || r.role === "sublider")),
+    leadAreaIds: [
+      ...new Set(
+        roles
+          .filter((r) => r.userId === u.id && r.areaId && (r.role === "lider" || r.role === "sublider"))
+          .map((r) => r.areaId as string)
+      ),
+    ],
+    dsRole: (["presidencia", "vicepresidencia", "chief_of_staff"] as const).find((ds) =>
+      roles.some((r) => r.userId === u.id && r.role === ds)
+    ),
   }));
 });
 

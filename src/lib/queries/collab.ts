@@ -1,5 +1,6 @@
 import { and, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
+import { userRoles } from "@/db/schema";
 import {
   activityLog,
   announcementComments,
@@ -60,6 +61,11 @@ export async function getAnnouncements(user: SessionUser, opts: { limit?: number
                   sql`cardinality(${announcements.roles}) = 0`
                 ),
                 eq(announcements.createdBy, user.id),
+                // Comunicados a un rol (ej. "líderes y sublíderes"): llegan a quien tiene ese rol
+                sql`${announcements.roles}::text[] && array[${sql.join(
+                  [...new Set(user.roles.map((r) => r.role as string)), "_"].map((r) => sql`${r}`),
+                  sql`, `
+                )}]::text[]`,
                 ...(user.areaIds.length
                   ? [inArray(announcements.areaId, user.areaIds), sql`${announcements.areaIds} && ${inList(user.areaIds)}`]
                   : [])
@@ -71,6 +77,25 @@ export async function getAnnouncements(user: SessionUser, opts: { limit?: number
     getAreaLookup(),
   ]);
   const visible = rows.filter((a) => canViewAnnouncement(user, a));
+
+  // Etiqueta junto al nombre del autor: su cargo en Directiva Superior (Presidencia, Vicepresidencia, Chief of Staff)
+  // o, si es líder o sublíder, el nombre de su equipo
+  const authorIds = [...new Set(visible.map((a) => a.createdBy).filter((x): x is string => !!x))];
+  const authorRoles = authorIds.length
+    ? await db
+        .select({ userId: userRoles.userId, role: userRoles.role, areaId: userRoles.areaId })
+        .from(userRoles)
+        .where(and(inArray(userRoles.userId, authorIds), inArray(userRoles.role, ["presidencia", "vicepresidencia", "chief_of_staff", "lider", "sublider"])))
+    : [];
+  const DS_TAG = { presidencia: "Presidencia", vicepresidencia: "Vicepresidencia", chief_of_staff: "Chief of Staff" } as Record<string, string>;
+  const authorTag = (userId: string | null): { label: string; directiva: boolean } | null => {
+    if (!userId) return null;
+    const mine = authorRoles.filter((r) => r.userId === userId);
+    const ds = ["presidencia", "vicepresidencia", "chief_of_staff"].find((d) => mine.some((r) => r.role === d));
+    if (ds) return { label: DS_TAG[ds], directiva: true };
+    const teams = [...new Set(mine.filter((r) => r.areaId).map((r) => lookup.get(r.areaId!)?.name).filter(Boolean))];
+    return teams.length ? { label: teams.join(" · "), directiva: false } : null;
+  };
 
   // "Me gusta": quiénes (en orden de llegada)
   const likes = visible.length
@@ -176,6 +201,7 @@ export async function getAnnouncements(user: SessionUser, opts: { limit?: number
     const likers = likesOf.get(a.id) ?? [];
     return {
       ...a,
+      authorTag: authorTag(a.createdBy),
       likers: likers.map((l) => l.name),
       likedByMe: likers.some((l) => l.userId === user.id),
       // Se guardó una edición después de publicarlo (margen de 1 s)

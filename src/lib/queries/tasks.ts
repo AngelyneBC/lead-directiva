@@ -2,7 +2,7 @@ import { and, asc, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "d
 import { getCurrentUser } from "@/lib/auth/session";
 import { db } from "@/db";
 import { activityLog, areas, attachments, subareas, taskAssignees, taskComments, tasks, users } from "@/db/schema";
-import { canDeleteTask, canManageTask, canViewTask, canWorkOnTask, seesAllAreas, type SessionUser } from "@/lib/auth/permissions";
+import { canDeleteTask, canManageTask, canViewTask, canWorkOnTask, seesAllAreas, seesRestrictedArea, type SessionUser } from "@/lib/auth/permissions";
 import type { TaskPriority, TaskStatus } from "@/types";
 
 export type TaskListItem = {
@@ -85,8 +85,9 @@ export async function getTasks(user: SessionUser, f: TaskFilters = {}): Promise<
       dueDate: tasks.dueDate,
       isPrivate: tasks.isPrivate,
       areaId: tasks.areaId,
-      areaName: areas.name,
-      areaColor: areas.color,
+      // Directiva Superior: quien no la puede ver (ej. un líder asignado) no ve el nombre del área
+      areaName: sql<string | null>`case when ${areas.restricted} and ${!seesRestrictedArea(user)} then null else ${areas.name} end`,
+      areaColor: sql<string | null>`case when ${areas.restricted} and ${!seesRestrictedArea(user)} then null else ${areas.color} end`,
       subareaId: tasks.subareaId,
       subareaName: subareas.name,
       createdBy: tasks.createdBy,
@@ -158,8 +159,9 @@ export async function getTaskDetail(user: SessionUser, id: string) {
   const [t] = await db
     .select({
       task: tasks,
-      areaName: areas.name,
-      areaColor: areas.color,
+      // Directiva Superior: quien no la puede ver (ej. un líder asignado) no ve el nombre del área
+      areaName: sql<string | null>`case when ${areas.restricted} and ${!seesRestrictedArea(user)} then null else ${areas.name} end`,
+      areaColor: sql<string | null>`case when ${areas.restricted} and ${!seesRestrictedArea(user)} then null else ${areas.color} end`,
       subareaName: subareas.name,
       creatorName: users.fullName,
     })

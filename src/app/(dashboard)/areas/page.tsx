@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { LayoutGrid } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
 import { getActiveAreas } from "@/lib/queries/common";
-import { getAreaMembers, getAreaStats, getAreasWeekly } from "@/lib/queries/areas";
+import { DIRECTIVA_SLUG, getAreaMembers, getAreaStats, getAreasWeekly, getDirectivaMembers } from "@/lib/queries/areas";
 import { canSeeAreaDetail, canSeeAreaSummary, seesAllAreas } from "@/lib/auth/permissions";
 import { AreaWeekStrip, lastAreaStatus } from "@/components/areas/area-summary";
 import { StatusBadge } from "@/components/seguimiento/status-badge";
@@ -20,6 +20,9 @@ export default async function AreasPage() {
     getAreaStats(todayKey()),
     getAreasWeekly(),
   ]);
+  // Directiva Superior: sus integrantes son Presidencia, VP y Chief of Staff (roles sin área)
+  const dirArea = allAreas.find((a) => a.slug === DIRECTIVA_SLUG);
+  if (dirArea) members.push(...(await getDirectivaMembers(dirArea.id)));
   // Directiva: todo. Líderes y sublíderes: detalle de su área y resumen de las demás. Voluntarias: resumen de la suya.
   const areas = allAreas.filter((a) => canSeeAreaSummary(user, a.id));
   // Voluntaria con una sola área: directo a la vista de su área (sin la lista de una tarjeta)
@@ -41,7 +44,8 @@ export default async function AreasPage() {
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {areas.map((a) => {
             const team = members.filter((m) => m.areaId === a.id);
-            const leaders = team.filter((m) => m.role === "lider");
+            const isDir = a.slug === DIRECTIVA_SLUG;
+            const leaders = team.filter((m) => m.role === (isDir ? "presidencia" : "lider"));
             const s = stats.taskRows.find((t) => t.areaId === a.id);
             const ev = stats.eventRows.find((e) => e.areaId === a.id)?.n ?? 0;
             const mine = user.areaIds.includes(a.id);
@@ -56,7 +60,7 @@ export default async function AreasPage() {
                     {mine && <span className="rounded-md bg-brand-50 px-2 py-0.5 text-[11px] font-medium text-brand-700">Tu área</span>}
                   </div>
                   <p className="mt-1 truncate text-xs text-zinc-500">
-                    {leaders.length ? `Líder: ${leaders.map((l) => l.fullName).join(", ")}` : "Sin líder asignado"}
+                    {leaders.length ? `${isDir ? "Presidencia" : "Líder"}: ${leaders.map((l) => l.fullName).join(", ")}` : "Sin líder asignado"}
                   </p>
                   {detail ? (
                   <div className="mt-4 grid grid-cols-3 gap-2 text-center">

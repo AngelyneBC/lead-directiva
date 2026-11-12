@@ -59,7 +59,10 @@ export function RecipientPicker({
   roleName = "roles",
   orgWideLabel,
   areasLabel = "Áreas",
+  leaderAudience,
 }: {
+  /** Directiva Superior: opción "Líderes y sublíderes" de todas las áreas (sin voluntarias) */
+  leaderAudience?: boolean;
   areas: { id: string; name: string; color?: string | null }[];
   roles: string[];
   areaIds: string[];
@@ -70,7 +73,13 @@ export function RecipientPicker({
   orgWideLabel?: string;
   areasLabel?: string;
 }) {
-  const orderedRoles = [...roles].sort((a, b) => DIRECTIVA_ORDER.indexOf(a) - DIRECTIVA_ORDER.indexOf(b));
+  const showLeaders = leaderAudience ?? roles.includes("lider");
+  const DS = ["presidencia", "vicepresidencia", "chief_of_staff"];
+  const LEADERS = ["lider", "sublider"];
+  const hasAllDS = DS.every((r) => roles.includes(r));
+  const allDS = DS.every((r) => selectedRoles.includes(r));
+  const allLeaders = LEADERS.every((r) => selectedRoles.includes(r));
+  const orderedRoles = roles.filter((r) => !LEADERS.includes(r)).sort((a, b) => DIRECTIVA_ORDER.indexOf(a) - DIRECTIVA_ORDER.indexOf(b));
   const nothing = areaIds.length === 0 && selectedRoles.length === 0;
   const allAreas = areas.length > 0 && areas.every((a) => areaIds.includes(a.id));
 
@@ -83,10 +92,42 @@ export function RecipientPicker({
           </Pill>
         </div>
       )}
+      {showLeaders && (
+        <div>
+          <p className="mb-1.5 text-xs font-medium tracking-wide text-zinc-500 uppercase">Equipos</p>
+          <div className="flex flex-wrap gap-2">
+            <Pill
+              checked={allLeaders}
+              onToggle={() =>
+                onChange({
+                  areaIds,
+                  roles: allLeaders ? selectedRoles.filter((r) => !LEADERS.includes(r)) : [...new Set([...selectedRoles, ...LEADERS])],
+                })
+              }
+            >
+              Solo líderes y sublíderes (todas las áreas)
+            </Pill>
+            {allLeaders && LEADERS.map((r) => <input key={r} type="hidden" name={roleName} value={r} />)}
+          </div>
+        </div>
+      )}
       {orderedRoles.length > 0 && (
         <div>
           <p className="mb-1.5 text-xs font-medium tracking-wide text-zinc-500 uppercase">Directiva</p>
           <div className="flex flex-wrap gap-2">
+            {hasAllDS && (
+              <Pill
+                checked={allDS}
+                onToggle={() =>
+                  onChange({
+                    areaIds,
+                    roles: allDS ? selectedRoles.filter((r) => !DS.includes(r)) : [...new Set([...selectedRoles, ...DS])],
+                  })
+                }
+              >
+                Directiva Superior
+              </Pill>
+            )}
             {orderedRoles.map((r) => (
               <Pill
                 key={r}

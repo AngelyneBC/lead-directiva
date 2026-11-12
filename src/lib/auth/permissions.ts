@@ -257,6 +257,19 @@ export function canViewTask(user: SessionUser, t: TaskLike, assigneeIds: string[
 
 /* ───────────── Áreas ───────────── */
 
+/** Integrante de Directiva Superior: Presidencia, Vicepresidencia o Chief of Staff */
+export function isDirectivaSuperior(user: SessionUser) {
+  return user.roles.some((r) => r.role === "presidencia" || r.role === "vicepresidencia" || r.role === "chief_of_staff");
+}
+
+/** Destinatarios extra de comunicados que solo puede elegir Directiva Superior: líderes y sublíderes de todas las áreas */
+export const LEADER_AUDIENCE_ROLES: UserRole[] = ["lider", "sublider"];
+
+/** Directiva Superior (área reservada): solo la ven Presidencia, Vicepresidencia, Chief of Staff y el admin */
+export function seesRestrictedArea(user: SessionUser) {
+  return user.isAdmin || user.roles.some((r) => r.role === "presidencia" || r.role === "vicepresidencia" || r.role === "chief_of_staff");
+}
+
 /** Presidencia, Vicepresidencia y Chief of Staff (y el admin): ven el detalle de todas las áreas */
 export function seesAllAreas(user: SessionUser) {
   return user.isDirectiva || can(user, "manage_all_tasks");

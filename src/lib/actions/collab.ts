@@ -27,6 +27,8 @@ import {
   canChangeAnnouncementAudience,
   canPinAnnouncements,
   REQUEST_ROLES,
+  isDirectivaSuperior,
+  LEADER_AUDIENCE_ROLES,
   requestDestinations,
   ROLE_LABELS,
 } from "@/lib/auth/permissions";
@@ -88,8 +90,8 @@ async function audienceMembers(areaIds: string[], roles: UserRole[]) {
 }
 
 /** Áreas (que existen) y roles de la directiva elegidos en el formulario */
-async function pickAudience(fd: FormData, areaKey: string, roleKey: string) {
-  const roles = list(fd, roleKey).filter((r): r is UserRole => REQUEST_ROLES.includes(r as UserRole));
+async function pickAudience(fd: FormData, areaKey: string, roleKey: string, extraRoles: UserRole[] = []) {
+  const roles = list(fd, roleKey).filter((r): r is UserRole => [...REQUEST_ROLES, ...extraRoles].includes(r as UserRole));
   const wanted = uuidList(fd, areaKey);
   const areaIds = wanted.length
     ? (await db.select({ id: areas.id }).from(areas).where(inArray(areas.id, wanted))).map((a) => a.id)
@@ -352,7 +354,8 @@ export async function saveAnnouncement(_prev: ActionState, fd: FormData): Promis
     const body = cleanRichText(str(fd, "body"));
     if (!body || body.text.length < 3) return { error: "Escribe el contenido." };
     if (body.html.length > 40000) return { error: "El comunicado es demasiado largo." };
-    let { areaIds, roles } = await pickAudience(fd, "areaIds", "roles");
+    // Directiva Superior puede enviar solo a líderes y sublíderes de todas las áreas
+    let { areaIds, roles } = await pickAudience(fd, "areaIds", "roles", isDirectivaSuperior(user) ? LEADER_AUDIENCE_ROLES : []);
     // Solo la directiva fija comunicados; para el resto se mantiene como estaba (o sin fijar)
     const wantsPin = fd.get("pinned") === "on";
     let pinned = canPinAnnouncements(user) ? wantsPin : false;

@@ -2,6 +2,7 @@ import { requireUser } from "@/lib/auth/session";
 import { can } from "@/lib/auth/permissions";
 import { getActiveAreas, getActiveUsers, teamAreasFor, teamFor } from "@/lib/queries/common";
 import { getSubareaOptions } from "@/lib/queries/subareas";
+import { DIRECTIVA_SLUG } from "@/lib/queries/areas";
 import { TaskForm } from "@/components/tasks/task-form";
 import { PageHeader } from "@/components/ui";
 
@@ -17,6 +18,9 @@ export default async function NewTaskPage({ searchParams }: { searchParams: Prom
   const areaId =
     preSub?.areaId ?? allowed.find((a) => a.id === sp.area)?.id ?? allowed.find((a) => user.areaIds.includes(a.id))?.id ?? "";
   const team = teamFor(user, users, []);
+  // Viene desde un equipo (+ Tarea del área o de una subárea), o solo puede crear en una área: el área ya está definida
+  const lockArea = !!areaId && (!!preSub || allowed.some((a) => a.id === sp.area) || (!can(user, "manage_all_tasks") && allowed.length === 1));
+  const directivaAreaId = areas.find((a) => a.slug === DIRECTIVA_SLUG)?.id;
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -26,7 +30,9 @@ export default async function NewTaskPage({ searchParams }: { searchParams: Prom
         areas={allowed}
         users={team}
         subareas={subs}
-        teams={teamAreasFor(user, areas)}
+        teams={teamAreasFor(user, areas.filter((a) => a.slug !== DIRECTIVA_SLUG))}
+        lockArea={lockArea}
+        directivaAreaId={directivaAreaId}
         values={{
           title: "",
           description: "",
