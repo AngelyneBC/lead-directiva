@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { calendars, events, eventAreas, tasks, userRoles, users } from "@/db/schema";
 import { getAreaEvolution, getCurrentCycle } from "@/lib/queries/seguimiento";
@@ -22,6 +22,38 @@ export async function getAreaMembers(areaId?: string) {
     .where(and(eq(users.isActive, true), areaId ? eq(userRoles.areaId, areaId) : sql`${userRoles.areaId} is not null`))
     .orderBy(sql`case ${userRoles.role} when 'lider' then 0 when 'sublider' then 1 else 2 end`, asc(users.fullName));
   return rows.map(({ emailEnc, emailPlain, ...m }) => ({ ...m, email: readEmail({ emailEnc, emailPlain }) }));
+}
+
+/** Slug del área reservada de la directiva */
+export const DIRECTIVA_SLUG = "directiva";
+
+/**
+ * Integrantes de Directiva Superior: no tiene voluntarias, la forman quienes tienen rol de
+ * Presidencia, Vicepresidencia o Chief of Staff (roles sin área).
+ */
+export async function getDirectivaMembers(areaId: string) {
+  const rows = await db
+    .select({
+      userId: users.id,
+      fullName: users.fullName,
+      ...emailColumns,
+      avatarUrl: users.avatarUrl,
+      title: users.title,
+      role: userRoles.role,
+    })
+    .from(userRoles)
+    .innerJoin(users, eq(users.id, userRoles.userId))
+    .where(and(eq(users.isActive, true), inArray(userRoles.role, ["presidencia", "vicepresidencia", "chief_of_staff"])))
+    .orderBy(
+      sql`case ${userRoles.role} when 'presidencia' then 0 when 'vicepresidencia' then 1 else 2 end`,
+      asc(users.fullName)
+    );
+  return rows.map(({ emailEnc, emailPlain, ...m }) => ({ ...m, areaId, email: readEmail({ emailEnc, emailPlain }) }));
+}
+
+/** Integrantes de un área; en Directiva Superior, Presidencia, Vicepresidencia y Chief of Staff */
+export async function getMembersOf(area: { id: string; slug: string }) {
+  return area.slug === DIRECTIVA_SLUG ? getDirectivaMembers(area.id) : getAreaMembers(area.id);
 }
 
 /** Números por área: tareas abiertas / vencidas / completadas y eventos próximos (no privados) */

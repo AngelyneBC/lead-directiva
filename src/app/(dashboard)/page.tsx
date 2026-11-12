@@ -57,8 +57,9 @@ export default async function DashboardPage() {
       {/* Saludo */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-sm text-zinc-500 capitalize">{formatDateLong(new Date())}</p>
-          <h1 className="mt-0.5 text-2xl font-semibold tracking-tight">
+          <span className="lead-gradient mb-2 block h-1 w-10 rounded-full" aria-hidden />
+          <p className="text-sm font-medium text-accent-magenta capitalize">{formatDateLong(new Date())}</p>
+          <h1 className="mt-0.5 text-2xl font-semibold tracking-tight text-brand-900">
             {greeting}, {user.fullName.split(" ")[0]}
           </h1>
           <div className="mt-2 flex flex-wrap gap-1.5">
@@ -87,18 +88,33 @@ export default async function DashboardPage() {
 
       {/* Indicadores */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {stats.map((s) => (
-          <Link key={s.label} href={s.href} className="card group p-4 transition hover:border-zinc-300">
+        {stats.map((s, i) => (
+          <Link
+            key={s.label}
+            href={s.href}
+            className={cn(
+              "card group border-t-[3px] p-4 transition hover:border-zinc-300 hover:shadow-sm",
+              ["border-t-accent-pink", "border-t-accent-magenta", "border-t-accent-purple", "border-t-brand-600"][i % 4]
+            )}
+          >
             <div className="flex items-center justify-between">
-              <s.icon
+              <span
                 className={cn(
-                  "size-5",
-                  s.tone === "red" ? "text-red-500" : s.tone === "amber" ? "text-amber-500" : s.tone === "brand" ? "text-brand-600" : "text-zinc-400"
+                  "rounded-lg p-1.5",
+                  s.tone === "red"
+                    ? "bg-red-50 text-red-500"
+                    : s.tone === "amber"
+                      ? "bg-amber-50 text-amber-500"
+                      : s.tone === "brand"
+                        ? "bg-brand-50 text-brand-600"
+                        : "bg-zinc-100 text-zinc-500"
                 )}
-              />
+              >
+                <s.icon className="size-5" />
+              </span>
               <ArrowRight className="size-4 text-zinc-300 transition group-hover:translate-x-0.5 group-hover:text-zinc-500" />
             </div>
-            <p className={cn("mt-3 text-2xl font-semibold tabular-nums", s.tone === "red" && s.value > 0 && "text-red-600")}>{s.value}</p>
+            <p className={cn("mt-3 text-2xl font-semibold text-brand-900 tabular-nums", s.tone === "red" && s.value > 0 && "text-red-600")}>{s.value}</p>
             <p className="text-xs text-zinc-500">{s.label}</p>
           </Link>
         ))}

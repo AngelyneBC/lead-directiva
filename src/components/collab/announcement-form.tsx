@@ -381,7 +381,7 @@ export function AnnouncementContent({
   return (
     <div>
       <div className="flex items-start gap-2">
-        <h2 className="min-w-0 flex-1 text-base font-semibold text-zinc-900">{initial.title}</h2>
+        <h2 className="min-w-0 flex-1 text-lg font-semibold tracking-tight text-brand-900">{initial.title}</h2>
         {canEdit && (
           <button
             type="button"

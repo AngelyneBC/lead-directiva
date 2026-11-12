@@ -12,11 +12,11 @@ export function RequestRow({ r }: { r: RequestItem }) {
       : r.recipients.map((x) => x.name).join(", ") || "—";
   return (
     <li>
-      <Link href={`/solicitudes/${r.id}`} className="block px-4 py-3.5 hover:bg-zinc-50/70 sm:px-5">
+      <Link href={`/solicitudes/${r.id}`} className="group block border-l-2 border-l-transparent px-4 py-3.5 transition-colors hover:border-l-accent-magenta hover:bg-brand-50/40 sm:px-5">
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
             {/* En el celular el título puede ocupar dos líneas; en pantalla grande, una */}
-            <p className="line-clamp-2 text-sm font-medium break-words text-zinc-900 sm:line-clamp-1">{r.title}</p>
+            <p className="line-clamp-2 text-sm font-medium break-words text-zinc-900 group-hover:text-brand-800 sm:line-clamp-1">{r.title}</p>
             <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-zinc-500">
               <Badge>{REQUEST_TYPE[r.type]}</Badge>
               <span className="inline-flex min-w-0 items-center gap-1">

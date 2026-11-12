@@ -59,7 +59,8 @@ export function PageHeader({
     <div className="mb-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0">
-          <h1 className="text-2xl font-semibold tracking-tight text-zinc-900">{title}</h1>
+          <span className="lead-gradient mb-2 block h-1 w-10 rounded-full" aria-hidden />
+          <h1 className="text-2xl font-semibold tracking-tight text-brand-900">{title}</h1>
           {description && <p className="mt-1 text-sm text-zinc-500">{description}</p>}
         </div>
         {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
@@ -84,7 +85,10 @@ export function CardHeader({
 }) {
   return (
     <div className={cn("flex items-center justify-between gap-3 border-b border-zinc-100 px-5 py-3.5", className)}>
-      <h2 className="text-sm font-semibold text-zinc-900">{title}</h2>
+      <h2 className="flex items-center gap-2 text-sm font-semibold text-brand-900">
+        <span className="h-3.5 w-1 shrink-0 rounded-full bg-accent-magenta" aria-hidden />
+        {title}
+      </h2>
       {action}
     </div>
   );
@@ -93,7 +97,7 @@ export function CardHeader({
 export function EmptyState({ icon, title, children }: { icon?: ReactNode; title: string; children?: ReactNode }) {
   return (
     <div className="flex flex-col items-center justify-center px-6 py-10 text-center">
-      {icon && <div className="mb-3 text-zinc-300">{icon}</div>}
+      {icon && <div className="mb-3 rounded-full bg-brand-50 p-3 text-brand-300 [&>svg]:size-7">{icon}</div>}
       <p className="text-sm font-medium text-zinc-700">{title}</p>
       {children && <div className="mt-1 text-sm text-zinc-500">{children}</div>}
     </div>
@@ -188,7 +192,7 @@ export function Tabs({ items, active }: { items: { href: string; label: ReactNod
           href={it.href}
           className={cn(
             "rounded-lg px-3 py-1.5 text-sm font-medium whitespace-nowrap transition-colors",
-            it.key === active ? "bg-zinc-900 text-white" : "text-zinc-600 hover:bg-zinc-100"
+            it.key === active ? "bg-brand-800 text-white" : "text-zinc-600 hover:bg-zinc-100"
           )}
         >
           {it.label}

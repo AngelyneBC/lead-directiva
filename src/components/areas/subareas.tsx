@@ -13,6 +13,14 @@ import {
 import { Avatar, FormError } from "@/components/ui";
 import type { SubareaItem } from "@/lib/queries/subareas";
 
+/** Colores de acento LEAD que se van alternando entre subáreas */
+const ACCENTS = [
+  { bar: "border-l-accent-pink", num: "bg-accent-pink" },
+  { bar: "border-l-accent-magenta", num: "bg-accent-magenta" },
+  { bar: "border-l-accent-purple", num: "bg-accent-purple" },
+  { bar: "border-l-brand-600", num: "bg-brand-600" },
+];
+
 type Props = {
   areaId: string;
   subareas: SubareaItem[];
@@ -42,7 +50,7 @@ export function Subareas({
       {subareas.length > 0 && (
         <div className="overflow-x-auto rounded-lg border border-zinc-200">
           <table className="w-full min-w-[420px] text-sm">
-            <thead className="bg-zinc-50 text-left text-xs text-zinc-500">
+            <thead className="bg-brand-50 text-left text-xs text-brand-800">
               <tr>
                 <th className="px-3 py-2 font-medium">Subárea</th>
                 <th className="px-3 py-2 font-medium">Integrantes</th>
@@ -50,9 +58,10 @@ export function Subareas({
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-100">
-              {subareas.map((s) => (
-                <tr key={s.id}>
+              {subareas.map((s, i) => (
+                <tr key={s.id} className="hover:bg-zinc-50/70">
                   <td className="px-3 py-2 font-medium text-zinc-800">
+                    <span className={`mr-2 inline-block size-2 rounded-full align-middle ${ACCENTS[i % ACCENTS.length].num}`} />
                     {s.name}
                   </td>
                   <td className="px-3 py-2 text-zinc-600">
@@ -66,8 +75,10 @@ export function Subareas({
                       </span>
                     )}
                   </td>
-                  <td className="px-3 py-2 text-right text-zinc-700">
-                    {Math.max(s.slots ?? 0, s.members.length)}
+                  <td className="px-3 py-2 text-right">
+                    <span className="inline-flex min-w-6 justify-center rounded-full bg-brand-50 px-1.5 text-xs font-semibold text-brand-800 tabular-nums">
+                      {Math.max(s.slots ?? 0, s.members.length)}
+                    </span>
                   </td>
                 </tr>
               ))}
@@ -86,21 +97,27 @@ export function Subareas({
             onDone={() => setEditing(null)}
           />
         ) : (
-          <article key={s.id} className="rounded-lg border border-zinc-200 p-4">
+          <article
+            key={s.id}
+            className={`rounded-lg border border-l-4 border-zinc-200 p-4 transition hover:shadow-sm ${ACCENTS[i % ACCENTS.length].bar}`}
+          >
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <h3 className="font-semibold text-zinc-900">
-                  {i + 1}. {s.name}
+                <h3 className="flex flex-wrap items-center gap-x-2 font-semibold text-brand-900">
+                  <span
+                    className={`inline-flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white ${ACCENTS[i % ACCENTS.length].num}`}
+                  >
+                    {i + 1}
+                  </span>
+                  {s.name}
                   {s.members.find((m) => m.isLead) && (
-                    <span className="font-normal text-zinc-500">
-                      {" "}
-                      ({s.members.find((m) => m.isLead)!.fullName.split(" ")[0]}
-                      )
+                    <span className="text-sm font-normal text-zinc-500">
+                      · {s.members.find((m) => m.isLead)!.fullName.split(" ")[0]}
                     </span>
                   )}
                 </h3>
                 {s.purpose && (
-                  <p className="mt-0.5 text-sm text-zinc-500 italic">
+                  <p className="mt-1 text-sm text-zinc-500 italic">
                     {s.purpose}
                   </p>
                 )}
@@ -143,7 +160,7 @@ export function Subareas({
               {s.members.map((m) => (
                 <span
                   key={m.userId}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-zinc-100 py-0.5 pr-2.5 pl-0.5 text-xs text-zinc-700"
+                  className={`inline-flex items-center gap-1.5 rounded-full py-0.5 pr-2.5 pl-0.5 text-xs ${m.isLead ? "bg-brand-50 font-medium text-brand-800 ring-1 ring-brand-200" : "bg-zinc-100 text-zinc-700"}`}
                 >
                   <Avatar name={m.fullName} src={m.avatarUrl} size={20} />
                   {m.fullName}
@@ -166,7 +183,7 @@ export function Subareas({
             </div>
 
             {s.responsibilities && (
-              <ul className="mt-3 list-disc space-y-0.5 pl-5 text-sm text-zinc-700">
+              <ul className="mt-3 list-disc space-y-0.5 pl-5 text-sm text-zinc-700 marker:text-accent-magenta">
                 {s.responsibilities
                   .split("\n")
                   .map((l) => l.replace(/^[-•*]\s*/, "").trim())
@@ -177,8 +194,8 @@ export function Subareas({
               </ul>
             )}
             {s.deliverable && (
-              <p className="mt-3 text-sm text-zinc-700">
-                <span className="font-semibold">Entregable.</span>{" "}
+              <p className="mt-3 rounded-md bg-brand-50/60 px-3 py-2 text-sm text-zinc-700">
+                <span className="font-semibold text-brand-800">Entregable.</span>{" "}
                 {s.deliverable}
               </p>
             )}

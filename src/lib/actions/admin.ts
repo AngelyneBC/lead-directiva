@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { and, eq, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { passwordProblem, setTemporaryPassword } from "@/lib/auth/password";
 import { emailMatches, emailValues } from "@/lib/auth/email-crypto";
@@ -29,6 +29,7 @@ import {
 import { actionUser } from "@/lib/auth/session";
 import { AREA_ROLES, ASSIGNABLE_ROLES, CAPABILITIES, can, ROLE_LABELS } from "@/lib/auth/permissions";
 import { logActivity } from "@/lib/services/activity";
+import { DIRECTIVA_SLUG } from "@/lib/queries/areas";
 import { PURGE_WEEKS } from "@/lib/labels";
 import type { UserRole } from "@/types";
 import { assert, errorMessage, list, str, strOrNull, uuid, type ActionState } from "./_shared";
@@ -69,6 +70,16 @@ export async function saveUser(_prev: ActionState, fd: FormData): Promise<Action
         roles.push({ role: r as UserRole, areaId: AREA_ROLES.includes(r as UserRole) ? areaId : null });
     });
     if (roles.length === 0) return { error: "Asigna al menos un rol." };
+    // Directiva Superior no tiene líderes ni voluntarias: la forman Presidencia, VP y Chief of Staff
+    const areaIdsInRoles = roles.map((r) => r.areaId).filter((x): x is string => !!x);
+    if (areaIdsInRoles.length) {
+      const blocked = await db
+        .select({ id: areas.id })
+        .from(areas)
+        .where(and(eq(areas.slug, DIRECTIVA_SLUG), inArray(areas.id, areaIdsInRoles)));
+      if (blocked.length)
+        return { error: "Directiva Superior no lleva líderes ni voluntarias: asigna el rol de Presidencia, Vicepresidencia o Chief of Staff." };
+    }
 
     // Contraseña temporal (opcional): se revisa antes de guardar nada
     const tempPassword = String(fd.get("tempPassword") ?? "");

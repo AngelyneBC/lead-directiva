@@ -4,12 +4,22 @@
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;
 
-  --color-brand-50: #eef2ff;
-  --color-brand-100: #e0e7ff;
-  --color-brand-200: #c7d2fe;
-  --color-brand-500: #6366f1;
-  --color-brand-600: #4f46e5;
-  --color-brand-700: #4338ca;
+  /* Azul marino LEAD (contraste en detalles, fondo sigue blanco) */
+  --color-brand-50: #eef0fb;
+  --color-brand-100: #dfe2f7;
+  --color-brand-200: #c3c8f0;
+  --color-brand-300: #9aa1e3;
+  --color-brand-400: #6d74cf;
+  --color-brand-500: #4a50b8;
+  --color-brand-600: #31369a;
+  --color-brand-700: #23287d;
+  --color-brand-800: #1a1e62;
+  --color-brand-900: #12154a;
+
+  /* Acentos del logo: rosa, magenta, morado */
+  --color-accent-pink: #e6336b;
+  --color-accent-magenta: #d42e83;
+  --color-accent-purple: #8b3fd9;
 }
 
 :root {
@@ -19,6 +29,11 @@
 body {
   @apply bg-zinc-50 text-zinc-900 antialiased;
   font-family: var(--font-sans);
+}
+
+/* Línea de acento con el degradado del logo */
+.lead-gradient {
+  background-image: linear-gradient(90deg, #e6336b, #d42e83 50%, #8b3fd9);
 }
 
 /* Campos de formulario consistentes */

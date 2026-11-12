@@ -21,7 +21,7 @@ export default async function AnnouncementsPage() {
 
   return (
     <div className="mx-auto max-w-3xl">
-      <PageHeader title="Comunicados" description="Anuncios oficiales para toda la organización, para una o varias áreas o para la directiva." />
+      <PageHeader title="Comunicados" />
       <div className="space-y-4">
         {canAnnounce && <AnnouncementForm areas={areas} roles={roles} canPin={canPinAnnouncements(user)} />}
         {list.length === 0 ? (
@@ -30,11 +30,19 @@ export default async function AnnouncementsPage() {
           </Card>
         ) : (
           list.map((a) => (
-            <Card key={a.id} id={a.id} className="scroll-mt-24 p-4 sm:p-5">
+            <Card
+              key={a.id}
+              id={a.id}
+              className={`scroll-mt-24 p-4 transition hover:shadow-sm sm:p-5 ${a.pinned ? "border-l-4 border-l-accent-magenta" : ""}`}
+            >
               <div className="mb-3 flex items-center gap-3">
-                <Avatar name={a.authorName ?? "?"} src={a.authorAvatar} size={34} />
+                <span className="rounded-full p-0.5 lead-gradient">
+                  <span className="block rounded-full bg-white p-0.5">
+                    <Avatar name={a.authorName ?? "?"} src={a.authorAvatar} size={32} />
+                  </span>
+                </span>
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium text-zinc-900">{a.authorName ?? "—"}</p>
+                  <p className="text-sm font-semibold text-brand-900">{a.authorName ?? "—"}</p>
                   <p className="text-xs text-zinc-500">
                     {formatDateTime(a.createdAt)}
                     {a.edited && (
@@ -45,7 +53,7 @@ export default async function AnnouncementsPage() {
                   </p>
                 </div>
                 {a.pinned && (
-                  <Badge className="bg-amber-50 text-amber-700">
+                  <Badge className="bg-accent-magenta/10 text-accent-magenta ring-1 ring-accent-magenta/20">
                     <Pin className="size-3" /> Fijado
                   </Badge>
                 )}

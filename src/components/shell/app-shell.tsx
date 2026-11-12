@@ -82,14 +82,16 @@ export function AppShell({
                   <Link
                     href={it.href}
                     className={cn(
-                      "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
-                      active ? "bg-brand-50 text-brand-700" : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
+                      "relative flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+                      active
+                        ? "bg-brand-50 font-semibold text-brand-800 before:absolute before:inset-y-1.5 before:left-0 before:w-1 before:rounded-full before:bg-accent-magenta"
+                        : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
                     )}
                   >
                     <Icon className="size-4.5 shrink-0" strokeWidth={active ? 2.25 : 1.75} />
                     <span className="flex-1 truncate">{it.label}</span>
                     {!!it.badge && (
-                      <span className="rounded-full bg-brand-600 px-1.5 text-[11px] font-semibold text-white">{it.badge}</span>
+                      <span className="rounded-full bg-accent-pink px-1.5 text-[11px] font-semibold text-white">{it.badge}</span>
                     )}
                   </Link>
                 </li>
@@ -109,7 +111,7 @@ export function AppShell({
           // eslint-disable-next-line @next/next/no-img-element
           <img src={user.avatarUrl} alt="" className="size-8 rounded-full object-cover" />
         ) : (
-          <span className="flex size-8 items-center justify-center rounded-full bg-brand-100 text-xs font-semibold text-brand-700">
+          <span className="flex size-8 items-center justify-center rounded-full bg-brand-800 text-xs font-semibold text-white">
             {initials(user.fullName)}
           </span>
         )}
@@ -129,9 +131,10 @@ export function AppShell({
 
   const brand = (
     <Link href="/" className="flex items-center gap-2.5">
-      <span className="flex size-8 items-center justify-center rounded-lg bg-zinc-900 text-sm font-bold text-white">L</span>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/brand/logo-lead.png" alt="LEAD" className="size-9 object-contain" />
       <span className="leading-tight">
-        <span className="block text-sm font-semibold text-zinc-900">LEAD at ULima</span>
+        <span className="block text-sm font-bold text-brand-900">LEAD at ULima</span>
         <span className="block text-[11px] text-zinc-500">Directiva</span>
       </span>
     </Link>
@@ -148,6 +151,7 @@ export function AppShell({
     <div className="min-h-dvh">
       {/* Sidebar escritorio */}
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-zinc-200 bg-white lg:flex">
+        <div className="lead-gradient h-1 shrink-0" />
         <div className="flex h-16 items-center px-6">{brand}</div>
         {nav}
         {userBox}
@@ -158,6 +162,7 @@ export function AppShell({
         <div className="fixed inset-0 z-50 lg:hidden">
           <div className="absolute inset-0 bg-zinc-900/30 backdrop-blur-[2px]" onClick={() => setOpen(false)} />
           <aside className="absolute inset-y-0 left-0 flex w-72 max-w-[85%] flex-col bg-white shadow-xl">
+            <div className="lead-gradient h-1 shrink-0" />
             <div className="flex h-14 items-center justify-between px-4">
               {brand}
               <button onClick={() => setOpen(false)} className="rounded-md p-2 text-zinc-500 hover:bg-zinc-100" aria-label="Cerrar menú">
@@ -199,7 +204,7 @@ export function AppShell({
             >
               <Bell className="size-5" />
               {unread > 0 && (
-                <span className="absolute top-1 right-1 flex min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] leading-4 font-semibold text-white">
+                <span className="absolute top-1 right-1 flex min-w-4 items-center justify-center rounded-full bg-accent-pink px-1 text-[10px] leading-4 font-semibold text-white">
                   {unread > 99 ? "99+" : unread}
                 </span>
               )}

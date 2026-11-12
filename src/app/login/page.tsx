@@ -21,6 +21,10 @@ function safeCallback(v?: string) {
   return v && v.startsWith("/") && !v.startsWith("//") ? v : "/";
 }
 
+function backUrl(err: string, redirectTo: string) {
+  return `/login?error=${err}${redirectTo !== "/" ? `&callbackUrl=${encodeURIComponent(redirectTo)}` : ""}`;
+}
+
 export default async function LoginPage({
   searchParams,
 }: {
@@ -29,8 +33,6 @@ export default async function LoginPage({
   const { error, callbackUrl, ok } = await searchParams;
   if (await getCurrentUser()) redirect("/");
   const redirectTo = safeCallback(callbackUrl);
-  const back = (err: string) =>
-    `/login?error=${err}${redirectTo !== "/" ? `&callbackUrl=${encodeURIComponent(redirectTo)}` : ""}`;
 
   async function oauth(formData: FormData) {
     "use server";
@@ -47,8 +49,8 @@ export default async function LoginPage({
         redirectTo,
       });
     } catch (e) {
-      if (e instanceof CredentialsSignin) redirect(back(e.code === "too_many" ? "TooMany" : "BadPassword"));
-      if (e instanceof AuthError) redirect(back(e.type === "AccessDenied" ? "AccessDenied" : "BadPassword"));
+      if (e instanceof CredentialsSignin) redirect(backUrl(e.code === "too_many" ? "TooMany" : "BadPassword", redirectTo));
+      if (e instanceof AuthError) redirect(backUrl(e.type === "AccessDenied" ? "AccessDenied" : "BadPassword", redirectTo));
       throw e;
     }
   }

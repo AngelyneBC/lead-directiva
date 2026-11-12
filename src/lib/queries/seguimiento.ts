@@ -1,3 +1,4 @@
+import { seesRestrictedAreas } from "@/lib/queries/common";
 import { db } from "@/db";
 import {
   areas,
@@ -20,10 +21,11 @@ export async function getCurrentCycle() {
 
 /** Todas las áreas activas ordenadas */
 export async function getAreas() {
+  const showRestricted = await seesRestrictedAreas();
   return db
     .select()
     .from(areas)
-    .where(eq(areas.isActive, true))
+    .where(showRestricted ? eq(areas.isActive, true) : and(eq(areas.isActive, true), eq(areas.restricted, false)))
     .orderBy(asc(areas.sortOrder), asc(areas.name));
 }
 

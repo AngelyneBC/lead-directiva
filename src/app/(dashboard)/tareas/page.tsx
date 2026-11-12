@@ -81,7 +81,7 @@ export default async function TasksPage({
               href={qs({ view: key })}
               className={cn(
                 "inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-sm font-medium",
-                view === key ? "bg-zinc-900 text-white" : "text-zinc-600 hover:bg-zinc-100"
+                view === key ? "bg-brand-800 text-white" : "text-zinc-600 hover:bg-zinc-100"
               )}
             >
               <Icon className="size-4" /> {label}

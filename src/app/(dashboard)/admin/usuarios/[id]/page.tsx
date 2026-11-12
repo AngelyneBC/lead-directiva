@@ -6,6 +6,7 @@ import { permissions, userRoles, users } from "@/db/schema";
 import { requireCapability } from "@/lib/auth/session";
 import { readEmail } from "@/lib/auth/email-crypto";
 import { getActiveAreas } from "@/lib/queries/common";
+import { DIRECTIVA_SLUG } from "@/lib/queries/areas";
 import { deleteUser, setUserActive } from "@/lib/actions/admin";
 import { formatDateTime } from "@/lib/dates";
 import { UserForm } from "@/components/admin/admin-forms";
@@ -37,7 +38,7 @@ export default async function EditUserPage({ params }: { params: Promise<{ id: s
         description={u.lastLoginAt ? `Último ingreso: ${formatDateTime(u.lastLoginAt)}` : "Aún no ha iniciado sesión"}
       />
       <UserForm
-        areas={areas}
+        areas={areas.filter((a) => a.slug !== DIRECTIVA_SLUG)}
         values={{
           id,
           email: readEmail({ emailEnc: u.emailEnc, emailPlain: u.email }),

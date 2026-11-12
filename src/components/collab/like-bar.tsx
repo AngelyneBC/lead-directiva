@@ -66,7 +66,7 @@ export function LikeBar({
           className={cn(
             "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors",
             state.liked
-              ? "border-rose-200 bg-rose-50 text-rose-600"
+              ? "border-accent-pink/30 bg-accent-pink/10 text-accent-pink"
               : "border-zinc-200 text-zinc-600 hover:border-zinc-300 hover:bg-zinc-50"
           )}
         >

@@ -4,7 +4,7 @@ import { ArrowLeft, CalendarDays, CheckSquare, Plus } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
 import { canCreateTaskIn, canManageSubareas, canSeeAreaDetail, canSeeAreaSummary, ROLE_LABELS } from "@/lib/auth/permissions";
 import { getActiveAreas, getCalendarsForUser } from "@/lib/queries/common";
-import { getAreaMembers, getAreasWeekly } from "@/lib/queries/areas";
+import { DIRECTIVA_SLUG, getAreasWeekly, getMembersOf } from "@/lib/queries/areas";
 import { AreaWeekStrip, lastAreaStatus, StatusLegend } from "@/components/areas/area-summary";
 import { StatusBadge } from "@/components/seguimiento/status-badge";
 import { getUpcomingEvents } from "@/lib/queries/events";
@@ -26,7 +26,7 @@ export default async function AreaPage({ params }: { params: Promise<{ slug: str
   if (!canSeeAreaDetail(user, area.id)) return <AreaSummaryPage area={area} user={user} />;
 
   const [members, upcoming, tasks, cals, activity, subs] = await Promise.all([
-    getAreaMembers(area.id),
+    getMembersOf(area),
     getUpcomingEvents(user, 30, 50),
     getTasks(user, { areaId: area.id }),
     getCalendarsForUser(user),
@@ -83,6 +83,36 @@ export default async function AreaPage({ params }: { params: Promise<{ slug: str
         </div>
       </div>
 
+      {area.slug === DIRECTIVA_SLUG ? (
+        <Card>
+          <CardHeader title="Conformación" action={<span className="text-xs text-zinc-400">Sin subáreas ni voluntarias</span>} />
+          <div className="grid gap-3 p-5 sm:grid-cols-3">
+            {(["presidencia", "vicepresidencia", "chief_of_staff"] as const).map((role, i) => {
+              const people = members.filter((m) => m.role === role);
+              return (
+                <div
+                  key={role}
+                  className={`rounded-lg border border-zinc-200 border-t-[3px] p-4 ${["border-t-accent-pink", "border-t-accent-magenta", "border-t-accent-purple"][i]}`}
+                >
+                  <p className="text-xs font-semibold tracking-wider text-brand-800 uppercase">{ROLE_LABELS[role]}</p>
+                  <ul className="mt-3 space-y-2">
+                    {people.map((m) => (
+                      <li key={m.userId} className="flex items-center gap-2.5">
+                        <Avatar name={m.fullName} src={m.avatarUrl} size={32} />
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium text-zinc-900">{m.fullName}</p>
+                          {m.title && <p className="truncate text-xs text-zinc-500">{m.title}</p>}
+                        </div>
+                      </li>
+                    ))}
+                    {people.length === 0 && <li className="text-sm text-zinc-400">Sin asignar</li>}
+                  </ul>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      ) : (
       <Card id="subareas">
         <CardHeader title="Estructura de subáreas" />
         <div className="p-5">
@@ -95,6 +125,7 @@ export default async function AreaPage({ params }: { params: Promise<{ slug: str
           />
         </div>
       </Card>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
@@ -196,10 +227,10 @@ async function AreaSummaryPage({
   area,
   user,
 }: {
-  area: { id: string; name: string; color: string };
+  area: { id: string; name: string; slug: string; color: string };
   user: Awaited<ReturnType<typeof requireUser>>;
 }) {
-  const [members, upcoming, weekly] = await Promise.all([getAreaMembers(area.id), getUpcomingEvents(user, 30, 50), getAreasWeekly()]);
+  const [members, upcoming, weekly] = await Promise.all([getMembersOf(area), getUpcomingEvents(user, 30, 50), getAreasWeekly()]);
   const events = upcoming.filter((e) => e.areas.some((a) => a.id === area.id)).slice(0, 6);
   const status = lastAreaStatus(weekly, area.id);
   const leaders = members.filter((m) => m.role === "lider" || m.role === "sublider");

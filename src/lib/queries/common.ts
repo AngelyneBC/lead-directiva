@@ -1,5 +1,6 @@
 import { cache } from "react";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
+import { getCurrentUser } from "@/lib/auth/session";
 import { db } from "@/db";
 import { areas, calendarAccess, calendars, userRoles, users } from "@/db/schema";
 import { calendarLevel, can, ROLE_LABELS, type AccessLevel, type SessionUser } from "@/lib/auth/permissions";
@@ -10,11 +11,18 @@ export const DEFAULT_COLOR = "#6366F1";
 
 export type AreaLite = { id: string; name: string; slug: string; color: string };
 
+/** ¿La persona en sesión puede ver áreas reservadas (Directiva Superior)? Admin, Presidencia, VP y Chief of Staff */
+export const seesRestrictedAreas = cache(async () => {
+  const u = await getCurrentUser();
+  return !!u && (u.isAdmin || u.roles.some((r) => r.role === "presidencia" || r.role === "vicepresidencia" || r.role === "chief_of_staff"));
+});
+
 export const getActiveAreas = cache(async (): Promise<AreaLite[]> => {
+  const showRestricted = await seesRestrictedAreas();
   return db
     .select({ id: areas.id, name: areas.name, slug: areas.slug, color: areas.color })
     .from(areas)
-    .where(eq(areas.isActive, true))
+    .where(showRestricted ? eq(areas.isActive, true) : and(eq(areas.isActive, true), eq(areas.restricted, false)))
     .orderBy(asc(areas.sortOrder), asc(areas.name));
 });
 

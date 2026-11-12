@@ -17,6 +17,8 @@ export const areas = pgTable("areas", {
   color: text("color").notNull().default("#3B82F6"),
   description: text("description"),
   isActive: boolean("is_active").notNull().default(true),
+  /** Área reservada: solo la ven Presidencia, Vicepresidencia, Chief of Staff y el admin */
+  restricted: boolean("restricted").notNull().default(false),
   sortOrder: integer("sort_order").notNull().default(0),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

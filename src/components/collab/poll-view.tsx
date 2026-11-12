@@ -50,13 +50,13 @@ export function PollView({ poll, isAuthor }: { poll: PollData; isAuthor: boolean
   };
 
   return (
-    <div className="mt-4 rounded-xl bg-zinc-50 p-3 ring-1 ring-zinc-200 sm:p-4">
+    <div className="mt-4 rounded-xl bg-gradient-to-br from-brand-50 via-white to-white p-3 ring-1 ring-brand-100 sm:p-4">
       <div className="mb-3 flex items-start gap-2">
-        <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-brand-100 text-brand-700">
+        <span className="lead-gradient flex size-7 shrink-0 items-center justify-center rounded-lg text-white shadow-xs">
           <BarChart3 className="size-4" />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold text-zinc-900">{poll.question}</p>
+          <p className="text-sm font-semibold text-brand-900">{poll.question}</p>
           <p className="text-xs text-zinc-500">
             {poll.multiple ? "Puedes elegir varias opciones" : "Elige una opción"}
             {poll.anonymous && " · Anónima"}
@@ -81,7 +81,7 @@ export function PollView({ poll, isAuthor }: { poll: PollData; isAuthor: boolean
                     "flex w-full items-center gap-2 rounded-lg border px-3 py-2 text-left text-sm transition-colors disabled:opacity-60",
                     selected.includes(o.id)
                       ? "border-brand-500 bg-brand-50 text-brand-900"
-                      : "border-zinc-200 text-zinc-700 hover:border-zinc-300 hover:bg-zinc-50"
+                      : "border-zinc-200 bg-white text-zinc-700 hover:border-brand-300 hover:bg-brand-50/40"
                   )}
                 >
                   <span
@@ -100,17 +100,17 @@ export function PollView({ poll, isAuthor }: { poll: PollData; isAuthor: boolean
             );
           return (
             <li key={o.id}>
-              <div className={cn("relative overflow-hidden rounded-lg bg-white ring-1", mine ? "ring-brand-300" : "ring-zinc-200")}>
+              <div className={cn("relative overflow-hidden rounded-lg bg-white ring-1", mine ? "ring-accent-magenta/40" : "ring-zinc-200")}>
                 <div
-                  className={cn("absolute inset-y-0 left-0 transition-all duration-500", mine ? "bg-brand-100" : "bg-zinc-100")}
+                  className={cn("absolute inset-y-0 left-0 transition-all duration-500", mine ? "bg-accent-magenta/15" : "bg-brand-50")}
                   style={{ width: `${pct}%` }}
                 />
                 <div className="relative flex items-center gap-2 px-3 py-2 text-sm">
-                  {mine && <Check className="size-4 shrink-0 text-brand-700" />}
+                  {mine && <Check className="size-4 shrink-0 text-accent-magenta" />}
                   <span className={cn("min-w-0 flex-1 break-words", mine ? "font-medium text-zinc-900" : "text-zinc-700")}>
                     {o.label}
                   </span>
-                  <span className="shrink-0 text-sm font-semibold text-zinc-800 tabular-nums">{pct}%</span>
+                  <span className="shrink-0 text-sm font-semibold text-brand-800 tabular-nums">{pct}%</span>
                 </div>
               </div>
               {o.count > 0 && (
@@ -138,7 +138,7 @@ export function PollView({ poll, isAuthor }: { poll: PollData; isAuthor: boolean
             type="button"
             disabled={pending || selected.length === 0}
             onClick={() => send(selected)}
-            className="rounded-lg bg-brand-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-700 disabled:opacity-50"
+            className="rounded-lg bg-brand-800 px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-900 disabled:opacity-50"
           >
             {pending ? "Guardando…" : "Votar"}
           </button>
