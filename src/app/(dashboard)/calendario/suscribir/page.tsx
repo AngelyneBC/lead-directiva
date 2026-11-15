@@ -60,7 +60,7 @@ export default async function SubscribePage() {
             de tipo <b>Correo electrónico</b> (por ejemplo, 1 día antes y 30 minutos antes).
           </li>
         </ol>
-        <p className="border-t border-zinc-100 px-5 py-3 text-xs text-zinc-500">
+        <p className="border-t border-zinc-100 px-4 sm:px-5 py-3 text-xs text-zinc-500">
           Google actualiza los calendarios suscritos cada varias horas (puede tardar hasta un día). Los cambios se
           hacen aquí en la web; en Google es solo lectura.
         </p>

@@ -263,7 +263,7 @@ function SubareaForm({
     >
       <input type="hidden" name="areaId" value={areaId} />
       {sub && <input type="hidden" name="id" value={sub.id} />}
-      <div className="grid gap-4 sm:grid-cols-[1fr_120px]">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1fr_120px]">
         <div>
           <label className="label">Nombre de la subárea</label>
           <input

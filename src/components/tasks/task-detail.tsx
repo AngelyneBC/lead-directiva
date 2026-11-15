@@ -4,12 +4,16 @@ import { useActionState, useEffect, useRef } from "react";
 import { Plus } from "lucide-react";
 import { addSubtask, addTaskComment } from "@/lib/actions/tasks";
 import { SubmitButton } from "@/components/forms";
+import { toast } from "@/components/toast";
 
 export function SubtaskForm({ parentId }: { parentId: string }) {
   const [state, action] = useActionState(addSubtask, undefined);
   const ref = useRef<HTMLFormElement>(null);
   useEffect(() => {
-    if (state?.ok) ref.current?.reset();
+    if (state?.ok) {
+      ref.current?.reset();
+      toast("Subtarea agregada ✓");
+    }
   }, [state]);
   return (
     <form ref={ref} action={action} className="flex items-center gap-2 px-4 py-3 sm:px-5">
@@ -25,7 +29,10 @@ export function CommentForm({ taskId }: { taskId: string }) {
   const [state, action] = useActionState(addTaskComment, undefined);
   const ref = useRef<HTMLFormElement>(null);
   useEffect(() => {
-    if (state?.ok) ref.current?.reset();
+    if (state?.ok) {
+      ref.current?.reset();
+      toast("Comentario publicado ✓");
+    }
   }, [state]);
   return (
     <form ref={ref} action={action} className="space-y-2">

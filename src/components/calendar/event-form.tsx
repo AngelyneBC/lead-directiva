@@ -69,7 +69,7 @@ export function EventForm({
           <input id="title" name="title" required defaultValue={values.title} className="field text-base" placeholder="Ej. Reunión de coordinación" />
         </div>
 
-        <div className="grid gap-5 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
           <div>
             <label className="label" htmlFor="calendarId">Calendario</label>
             <div className="relative">
@@ -102,7 +102,7 @@ export function EventForm({
             Todo el día
           </label>
           {allDay ? (
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label className="label" htmlFor="startDate">Desde</label>
                 <input id="startDate" type="date" name="startDate" required defaultValue={values.startDate} className="field" />
@@ -113,7 +113,7 @@ export function EventForm({
               </div>
             </div>
           ) : (
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label className="label" htmlFor="start">Inicio</label>
                 <input id="start" type="datetime-local" name="start" required defaultValue={values.start} className="field" />
@@ -145,7 +145,7 @@ export function EventForm({
               </div>
             </div>
           ) : (
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label className="label" htmlFor="recurrence">Repetir</label>
                 <select
@@ -206,7 +206,7 @@ export function EventForm({
         </div>
       </div>
 
-      <div className="card grid gap-5 p-5 sm:grid-cols-2 sm:p-6">
+      <div className="card grid grid-cols-1 gap-5 p-5 sm:grid-cols-2 sm:p-6">
         <div>
           <p className="label">Recordatorios</p>
           <p className="mb-2 text-xs text-zinc-500">Se notifica a responsables y participantes.</p>

@@ -29,6 +29,10 @@ import {
 import { actionUser } from "@/lib/auth/session";
 import { AREA_ROLES, ASSIGNABLE_ROLES, CAPABILITIES, can, ROLE_LABELS } from "@/lib/auth/permissions";
 import { logActivity } from "@/lib/services/activity";
+import { sendWelcome } from "@/lib/services/welcome";
+import { emailEnabled } from "@/lib/services/email";
+import { readEmail } from "@/lib/auth/email-crypto";
+import { flash } from "@/lib/flash";
 import { DIRECTIVA_SLUG } from "@/lib/queries/areas";
 import { PURGE_WEEKS } from "@/lib/labels";
 import type { UserRole } from "@/types";
@@ -128,6 +132,19 @@ export async function saveUser(_prev: ActionState, fd: FormData): Promise<Action
         overrides.map((o) => ({ userId, resourceType: "global", action: o.action, granted: o.v === "grant" }))
       );
 
+    // Cuenta nueva: aviso de bienvenida (y correo, si está configurado)
+    if (!str(fd, "id") && fd.get("sendWelcome") === "on") {
+      const areaNames = new Map(
+        (await db.select({ id: areas.id, name: areas.name }).from(areas)).map((a) => [a.id, a.name] as const)
+      );
+      await sendWelcome(userId, {
+        fullName: data.fullName,
+        access: roles.map((r) => ROLE_LABELS[r.role] + (r.areaId ? ` · ${areaNames.get(r.areaId) ?? ""}` : "")).join(", "),
+        invitedBy: admin.fullName,
+        hasTempPassword: !!tempPassword,
+      });
+    }
+
     await logActivity({
       userId: admin.id,
       action: str(fd, "id") ? "updated" : "created",
@@ -139,7 +156,46 @@ export async function saveUser(_prev: ActionState, fd: FormData): Promise<Action
     return { error: errorMessage(e, "No se pudo guardar.") };
   }
   revalidatePath("/admin/usuarios");
+  await flash(
+    str(fd, "id")
+      ? "Cambios guardados ✓"
+      : fd.get("sendWelcome") === "on" && emailEnabled()
+        ? "Acceso creado ✓ Le enviamos un correo de bienvenida."
+        : "Acceso creado ✓"
+  );
   redirect("/admin/usuarios");
+}
+
+/** Reenviar el aviso de bienvenida (para quien aún no entra) */
+export async function resendWelcome(id: string): Promise<ActionState> {
+  try {
+    const admin = await adminUser();
+    const userId = uuid.parse(id);
+    const [u] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+    assert(u, "La cuenta ya no existe.");
+    assert(u.isActive, "La cuenta está desactivada: reactívala primero.");
+    assert(readEmail({ emailEnc: u.emailEnc, emailPlain: u.email }), "La cuenta no tiene correo.");
+    const roles = await db
+      .select({ role: userRoles.role, area: areas.name })
+      .from(userRoles)
+      .leftJoin(areas, eq(areas.id, userRoles.areaId))
+      .where(eq(userRoles.userId, userId));
+    await sendWelcome(userId, {
+      fullName: u.fullName,
+      access: roles.map((r) => ROLE_LABELS[r.role] + (r.area ? ` · ${r.area}` : "")).join(", ") || "integrante",
+      invitedBy: admin.fullName,
+      hasTempPassword: u.mustChangePassword,
+    });
+    await logActivity({ userId: admin.id, action: "updated", entityType: "user", entityId: userId, summary: `reenvió la bienvenida a ${u.fullName}` });
+    return {
+      ok: true,
+      message: emailEnabled()
+        ? `Bienvenida reenviada a ${u.fullName.split(" ")[0]} ✓`
+        : "Aviso creado. El envío de correos no está configurado: lo verá al entrar.",
+    };
+  } catch (e) {
+    return { error: errorMessage(e, "No se pudo reenviar la bienvenida.") };
+  }
 }
 
 export async function setUserActive(id: string, active: boolean): Promise<ActionState> {
@@ -211,6 +267,7 @@ export async function deleteUser(id: string): Promise<ActionState> {
     return { error: errorMessage(e, "No se pudo eliminar la cuenta.") };
   }
   revalidatePath("/admin/usuarios");
+  await flash("Cuenta eliminada.");
   redirect("/admin/usuarios");
 }
 

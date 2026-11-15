@@ -147,7 +147,7 @@ export async function syncAlertsForUser(userId: string) {
         isNotNull(tasks.dueDate),
         gte(tasks.dueDate, weekAgo),
         lte(tasks.dueDate, tomorrow),
-        notInArray(tasks.status, ["completado", "cancelado"])
+        notInArray(tasks.status, ["completado", "cancelado", "en_revision"])
       )
     );
 

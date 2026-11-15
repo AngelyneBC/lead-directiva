@@ -98,7 +98,7 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
         )}
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
           <Card className="space-y-4 p-5">
             <div className="flex items-start gap-3 text-sm">
@@ -169,11 +169,11 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
               }
             />
             {people.length === 0 ? (
-              <p className="px-5 py-6 text-sm text-zinc-500">No hay personas registradas en este evento.</p>
+              <p className="px-4 sm:px-5 py-6 text-sm text-zinc-500">No hay personas registradas en este evento.</p>
             ) : (
               <ul className="divide-y divide-zinc-100">
                 {people.map((p) => (
-                  <li key={p.userId} className="flex items-center gap-3 px-5 py-2.5">
+                  <li key={p.userId} className="flex items-center gap-3 px-4 sm:px-5 py-2.5">
                     <Avatar name={p.fullName} src={p.avatarUrl} size={30} />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium text-zinc-800">{p.fullName}</p>

@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { and, eq, inArray, or } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { attachments, notifications, subareas, taskAssignees, taskComments, tasks, userRoles, users } from "@/db/schema";
@@ -13,6 +13,7 @@ import { getActiveUsers, teamFor } from "@/lib/queries/common";
 import { logActivity, notify } from "@/lib/services/activity";
 import { isValidKey } from "@/lib/dates";
 import { TASK_STATUS } from "@/lib/labels";
+import { flash } from "@/lib/flash";
 import { assert, errorMessage, optionalUuid, str, strOrNull, uuid, uuidList, type ActionState } from "./_shared";
 
 const statusSchema = z.enum(["pendiente", "en_proceso", "en_revision", "completado", "cancelado"]);
@@ -58,7 +59,8 @@ export async function saveTask(_prev: ActionState, fd: FormData): Promise<Action
     const values = {
       title: data.title,
       description: strOrNull(fd, "description"),
-      status: data.status,
+      // Una tarea nueva no puede nacer en revisión, completada ni cancelada
+      status: !id && data.status !== "en_proceso" ? ("pendiente" as const) : data.status,
       priority: data.priority,
       areaId: data.areaId,
       subareaId,
@@ -78,6 +80,8 @@ export async function saveTask(_prev: ActionState, fd: FormData): Promise<Action
         values.isPrivate = access.task.isPrivate;
       } else if (data.areaId !== access.task.areaId) assert(canCreateTaskIn(user, data.areaId), "No puedes mover la tarea a esa área.");
       previous = access.assigneeIds;
+      // Si te la asignaron, no puedes cerrarla desde el formulario: pasa a revisión
+      if (!access.canClose && values.status === "completado" && access.task.status !== "completado") values.status = "en_revision";
       // Solo se puede asignar a gente del propio equipo (la directiva, a cualquiera)
       const allowedIds = new Set(teamFor(user, await getActiveUsers(), previous).map((u) => u.id));
       const outside = assignees.filter((a) => !allowedIds.has(a));
@@ -88,7 +92,7 @@ export async function saveTask(_prev: ActionState, fd: FormData): Promise<Action
           ...values,
           updatedAt: new Date(),
           completedAt:
-            data.status === "completado" ? (access.task.completedAt ?? new Date()) : null,
+            values.status === "completado" ? (access.task.completedAt ?? new Date()) : null,
         })
         .where(eq(tasks.id, id));
     } else {
@@ -113,12 +117,13 @@ export async function saveTask(_prev: ActionState, fd: FormData): Promise<Action
           ...values,
           parentTaskId: data.parentTaskId,
           createdBy: user.id,
-          completedAt: data.status === "completado" ? new Date() : null,
+          completedAt: null,
         })
         .returning({ id: tasks.id });
       id = created.id;
     }
     const taskId = id!;
+    if (!isNew && (values.status === "completado" || values.status === "en_revision")) await closeSubtasks(await openSubtaskIds(taskId));
 
     await db.delete(taskAssignees).where(eq(taskAssignees.taskId, taskId));
     if (assignees.length) await db.insert(taskAssignees).values(assignees.map((userId) => ({ taskId, userId })));
@@ -140,6 +145,7 @@ export async function saveTask(_prev: ActionState, fd: FormData): Promise<Action
     return { error: errorMessage(e, "No se pudo guardar la tarea.") };
   }
   revalidateTasks(id);
+  await flash(str(fd, "id") ? "Cambios guardados ✓" : "Tarea creada ✓");
   const parent = str(fd, "parentTaskId");
   redirect(`/tareas/${parent && !str(fd, "id") ? parent : id}`);
 }
@@ -155,37 +161,94 @@ async function areaLeads(areaId: string | null) {
   return rows.map((r) => r.id);
 }
 
+/** Quienes aprueban una tarea en revisión: quien la creó y los líderes / sublíderes del área (menos los asignados) */
+async function reviewers(task: { createdBy: string | null; areaId: string | null }, assigneeIds: string[]) {
+  const leads = (await areaLeads(task.areaId)).filter((l) => !assigneeIds.includes(l));
+  return [task.createdBy, ...leads];
+}
+
 /**
- * Cambiar el estado. Quien solo está asignada (no la creó ni lidera el área):
- *  - "Completado" la envía a "En revisión": la aprueba quien la creó o un líder del área.
- *  - No puede cancelarla ni reabrir una tarea ya cerrada.
+ * Cambiar el estado. Quien tiene la tarea asignada (y no la creó):
+ *  - "Completado" la envía a "En revisión": la aprueba quien se la dio (o un líder del área).
+ *    Mientras está en revisión puede desmarcarla (vuelve a "En proceso").
+ *  - No puede reabrir una tarea ya cerrada; cancelarla, solo si además lidera el área.
  */
-export async function updateTaskStatus(id: string, status: string): Promise<ActionState> {
+/** Subtareas sin terminar de una tarea */
+async function openSubtaskIds(parentId: string) {
+  return (
+    await db
+      .select({ id: tasks.id })
+      .from(tasks)
+      .where(and(eq(tasks.parentTaskId, parentId), sql`${tasks.status} not in ('completado','cancelado')`))
+  ).map((r) => r.id);
+}
+
+/** Cierra las subtareas pendientes (al completar o aprobar la tarea principal) */
+async function closeSubtasks(ids: string[]) {
+  if (ids.length)
+    await db.update(tasks).set({ status: "completado", completedAt: new Date(), updatedAt: new Date() }).where(inArray(tasks.id, ids));
+}
+
+export async function updateTaskStatus(
+  id: string,
+  status: string,
+  opts: { closeSubtasks?: boolean } = {}
+): Promise<ActionState> {
   try {
     const user = await actionUser();
     let s = statusSchema.parse(status);
     const access = await taskAccess(user, uuid.parse(id));
     assert(access?.canWork, "No puedes cambiar el estado de esta tarea.");
-    if (!access.canManage) {
-      assert(s !== "cancelado", "Solo quien creó la tarea o los líderes del área pueden cancelarla.");
-      assert(
-        access.task.status !== "completado" && access.task.status !== "cancelado",
-        "Esta tarea ya se cerró. Pide a quien la creó o a tu líder que la reabra."
-      );
+    if (!access.canClose) {
+      // Si te la asignaron, el estado no lo eliges tú: solo la marcas como completada (pasa a revisión)
+      // o la desmarcas mientras sigue en revisión. Lo demás lo decide quien la creó.
+      const cur = access.task.status;
+      assert(cur !== "completado" && cur !== "cancelado", "Esta tarea ya se cerró. Pide a quien te la asignó que la reabra.");
       if (s === "completado") s = "en_revision";
+      const markDone = s === "en_revision";
+      const unmark = cur === "en_revision" && (s === "en_proceso" || s === "pendiente");
+      assert(markDone || unmark, "El estado lo decide quien te asignó la tarea. Tú solo márcala como completada cuando la termines.");
+      if (unmark) s = "en_proceso";
     }
     if (access.task.status === s) return { ok: true, message: s };
+    // No se da por terminada una tarea con subtareas abiertas, salvo que se pida cerrarlas también
+    if (s === "completado" || s === "en_revision") {
+      const open = await openSubtaskIds(id);
+      if (open.length && !opts.closeSubtasks)
+        return { error: `Tiene ${open.length} subtarea${open.length === 1 ? "" : "s"} sin terminar. Complétala${open.length === 1 ? "" : "s"} primero.` };
+      await closeSubtasks(open);
+    }
     await db
       .update(tasks)
       .set({ status: s, updatedAt: new Date(), completedAt: s === "completado" ? new Date() : null })
       .where(eq(tasks.id, id));
     if (s === "en_revision")
-      // Para aprobar: quien la creó y los líderes del área
+      // Aviso a quien asignó la tarea (y a los líderes del área) para que la apruebe
       await notify(
-        [access.task.createdBy, ...(await areaLeads(access.task.areaId))],
-        { type: "task_status", title: `Por revisar: “${access.task.title}”`, body: `${user.fullName} la marcó como terminada.`, link: `/tareas/${id}` },
+        await reviewers(access.task, access.assigneeIds),
+        {
+          type: "task_status",
+          title: `${user.fullName} completó “${access.task.title}”`,
+          body: "Revísala y márcala como completada para cerrarla (o devuélvela si falta algo).",
+          link: `/tareas/${id}`,
+        },
         user.id
       );
+    else if (access.task.status === "en_revision" && !access.canClose) {
+      // La persona asignada la desmarcó: se retira el aviso "por revisar" que aún no leyeron
+      const ids = (await reviewers(access.task, access.assigneeIds)).filter((x): x is string => !!x && x !== user.id);
+      if (ids.length)
+        await db
+          .delete(notifications)
+          .where(
+            and(
+              eq(notifications.link, `/tareas/${id}`),
+              eq(notifications.type, "task_status"),
+              inArray(notifications.userId, ids),
+              isNull(notifications.readAt)
+            )
+          );
+    }
     else if (s === "completado")
       await notify(
         [access.task.createdBy, ...access.assigneeIds],
@@ -218,40 +281,133 @@ export async function reviewTask(_prev: ActionState, fd: FormData): Promise<Acti
     const id = uuid.parse(str(fd, "taskId"));
     const approve = str(fd, "decision") === "approve";
     const note = str(fd, "note").slice(0, 2000);
-    const access = await taskAccess(user, id);
-    assert(access?.canManage, "Solo quien creó la tarea o los líderes del área pueden revisarla.");
-    assert(access.task.status === "en_revision", "Esta tarea ya no está en revisión.");
     if (!approve && !note) return { error: "Escribe qué falta para devolverla." };
+    await review(user, id, approve, note);
+    revalidateTasks(id);
+    return { ok: true, message: approve ? "approved" : "returned" };
+  } catch (e) {
+    return { error: errorMessage(e, "No se pudo guardar la revisión.") };
+  }
+}
 
-    const status = approve ? "completado" : "en_proceso";
-    await db
-      .update(tasks)
-      .set({ status, updatedAt: new Date(), completedAt: approve ? new Date() : null })
-      .where(eq(tasks.id, id));
-    if (note) await db.insert(taskComments).values({ taskId: id, userId: user.id, content: note });
+/** Aprobar varias tareas en revisión de una vez. Devuelve cuántas se aprobaron. */
+export async function approveTasks(ids: string[]): Promise<ActionState> {
+  try {
+    const user = await actionUser();
+    const list = z.array(uuid).min(1, "Elige al menos una tarea.").max(100).parse(ids);
+    let done = 0;
+    const failed: string[] = [];
+    for (const id of list) {
+      try {
+        await review(user, id, true, "");
+        done++;
+      } catch (e) {
+        failed.push(errorMessage(e, "error"));
+      }
+    }
+    revalidateTasks();
+    if (!done) return { error: failed[0] ?? "No se pudo aprobar." };
+    return {
+      ok: true,
+      message: `${done} tarea${done === 1 ? "" : "s"} aprobada${done === 1 ? "" : "s"} ✓${failed.length ? ` (${failed.length} no se pudieron aprobar)` : ""}`,
+    };
+  } catch (e) {
+    return { error: errorMessage(e, "No se pudo aprobar.") };
+  }
+}
+
+/** Aprueba (Completado) o devuelve (En proceso) una tarea en revisión */
+async function review(user: Awaited<ReturnType<typeof actionUser>>, id: string, approve: boolean, note: string) {
+  const access = await taskAccess(user, id);
+  assert(access?.canClose, "Solo quien te asignó la tarea (o un líder del área) puede aprobarla.");
+  assert(access.task.status === "en_revision", `“${access.task.title}” ya no está en revisión.`);
+  const status = approve ? "completado" : "en_proceso";
+  if (approve) await closeSubtasks(await openSubtaskIds(id));
+  await db
+    .update(tasks)
+    .set({ status, updatedAt: new Date(), completedAt: approve ? new Date() : null })
+    .where(eq(tasks.id, id));
+  if (note) await db.insert(taskComments).values({ taskId: id, userId: user.id, content: note });
+  await notify(
+    access.assigneeIds,
+    {
+      type: "task_status",
+      title: approve ? `Aprobada: “${access.task.title}”` : `Devuelta: “${access.task.title}”`,
+      body: note ? note.slice(0, 140) : `${user.fullName} la marcó como completada. ¡Tarea cerrada!`,
+      link: `/tareas/${id}`,
+    },
+    user.id
+  );
+  await logActivity({
+    userId: user.id,
+    action: "status",
+    entityType: "task",
+    entityId: id,
+    summary: approve ? `aprobó “${access.task.title}”` : `devolvió “${access.task.title}” para corregir`,
+    areaId: access.task.areaId,
+  });
+  if (access.task.parentTaskId) revalidatePath(`/tareas/${access.task.parentTaskId}`);
+}
+
+/** Personas que se pueden asignar a una tarea (su equipo) y las que ya están asignadas */
+export async function getAssignOptions(taskId: string): Promise<{
+  people?: { id: string; fullName: string; avatarUrl: string | null; title: string | null }[];
+  selected?: string[];
+  error?: string;
+}> {
+  try {
+    const user = await actionUser();
+    const access = await taskAccess(user, uuid.parse(taskId));
+    assert(access?.canManage, "Solo quien creó la tarea o los líderes del área pueden asignarla.");
+    const team = teamFor(user, await getActiveUsers(), access.assigneeIds);
+    return {
+      people: team.map((u) => ({ id: u.id, fullName: u.fullName, avatarUrl: u.avatarUrl, title: u.title })),
+      selected: access.assigneeIds,
+    };
+  } catch (e) {
+    return { error: errorMessage(e, "No se pudo cargar el equipo.") };
+  }
+}
+
+/** Asignar / reasignar desde la lista, sin abrir la edición completa */
+export async function setTaskAssignees(taskId: string, userIds: string[]): Promise<ActionState> {
+  try {
+    const user = await actionUser();
+    const id = uuid.parse(taskId);
+    const ids = [...new Set(z.array(uuid).max(50).parse(userIds))];
+    const access = await taskAccess(user, id);
+    assert(access?.canManage, "Solo quien creó la tarea o los líderes del área pueden asignarla.");
+    const allowed = new Set(teamFor(user, await getActiveUsers(), access.assigneeIds).map((u) => u.id));
+    assert(ids.every((x) => allowed.has(x)), "Solo puedes asignar tareas a personas de tu equipo.");
+
+    await db.delete(taskAssignees).where(eq(taskAssignees.taskId, id));
+    if (ids.length) await db.insert(taskAssignees).values(ids.map((userId) => ({ taskId: id, userId })));
+    const added = ids.filter((x) => !access.assigneeIds.includes(x));
     await notify(
-      access.assigneeIds,
+      added,
       {
-        type: "task_status",
-        title: approve ? `Aprobada: “${access.task.title}”` : `Devuelta: “${access.task.title}”`,
-        body: note ? note.slice(0, 140) : `${user.fullName} la marcó como completada.`,
+        type: "task_assigned",
+        title: `Te asignaron: ${access.task.title}`,
+        body: access.task.dueDate ? `Fecha límite: ${access.task.dueDate}` : null,
         link: `/tareas/${id}`,
       },
       user.id
     );
     await logActivity({
       userId: user.id,
-      action: "status",
+      action: "updated",
       entityType: "task",
       entityId: id,
-      summary: approve ? `aprobó “${access.task.title}”` : `devolvió “${access.task.title}” para corregir`,
+      summary: ids.length ? `cambió las personas asignadas de “${access.task.title}”` : `dejó sin asignar “${access.task.title}”`,
       areaId: access.task.areaId,
     });
     revalidateTasks(id);
-    revalidatePath("/");
-    return { ok: true };
+    return {
+      ok: true,
+      message: ids.length ? `Asignación guardada ✓${added.length ? " Les avisamos." : ""}` : "La tarea quedó sin asignar.",
+    };
   } catch (e) {
-    return { error: errorMessage(e, "No se pudo guardar la revisión.") };
+    return { error: errorMessage(e, "No se pudo cambiar la asignación.") };
   }
 }
 
@@ -340,7 +496,7 @@ export async function duplicateTask(id: string): Promise<ActionState> {
     const access = await taskAccess(user, uuid.parse(id));
     assert(access?.canView, "No puedes ver esta tarea.");
     const t = access.task;
-    assert(!t.parentTaskId, "Las subtareas no se duplican por separado.");
+    assert(access.canDuplicate, t.parentTaskId ? "Las subtareas no se duplican por separado." : "Solo quien creó la tarea o los líderes del área pueden duplicarla.");
     assert(canCreateTaskIn(user, t.areaId), "Solo puedes crear tareas en tus áreas.");
 
     const [copy] = await db
@@ -383,6 +539,7 @@ export async function duplicateTask(id: string): Promise<ActionState> {
     return { error: errorMessage(e, "No se pudo duplicar la tarea.") };
   }
   revalidateTasks(newId);
+  await flash("Copia creada: elige la fecha y las personas.", "info");
   redirect(`/tareas/${newId}/editar?copia=1`);
 }
 
@@ -412,5 +569,6 @@ export async function deleteTask(id: string): Promise<ActionState> {
     return { error: errorMessage(e, "No se pudo eliminar la tarea.") };
   }
   revalidateTasks();
+  await flash("Tarea eliminada.");
   redirect(redirectTo);
 }

@@ -6,6 +6,7 @@ import { getActiveAreas } from "@/lib/queries/common";
 import { activityHref, getActivity } from "@/lib/queries/collab";
 import { formatDateTime } from "@/lib/dates";
 import { Avatar, Badge, Card, EmptyState, PageHeader } from "@/components/ui";
+import { ClearFilters, FilterForm } from "@/components/filter-form";
 
 export const metadata = { title: "Historial" };
 
@@ -35,7 +36,7 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
         title="Historial"
         description={can(user, "view_all_activity") ? "Todas las actividades y modificaciones." : "Actividad de tus áreas y tus propias acciones."}
       />
-      <form className="mb-4 flex flex-wrap gap-2">
+      <FilterForm className="mb-4 flex flex-wrap items-center gap-2">
         <select name="area" defaultValue={areaId ?? ""} className="field w-auto">
           <option value="">Todas las áreas</option>
           {visibleAreas.map((a) => (
@@ -52,8 +53,9 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
             </option>
           ))}
         </select>
-        <button className="rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm font-medium shadow-xs hover:bg-zinc-50">Filtrar</button>
-      </form>
+        {/* Los selectores se aplican solos al cambiar */}
+        <ClearFilters href="/historial" show={!!(areaId || entityType)} />
+      </FilterForm>
       <Card>
         {list.length === 0 ? (
           <EmptyState icon={<History className="size-10" />} title="Sin actividad registrada" />

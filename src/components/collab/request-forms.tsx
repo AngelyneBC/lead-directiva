@@ -89,7 +89,7 @@ export function RequestForm({
         <input id="title" name="title" required className="field" placeholder={approval ? "Ej. Propuesta de evento de integración" : "Ej. Apoyo con la difusión del taller"} />
       </div>
 
-      <div className="grid gap-5 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
         <div>
           <label className="label" htmlFor="fromAreaId">Desde</label>
           <select id="fromAreaId" name="fromAreaId" value={from} onChange={(e) => setFrom(e.target.value)} className="field">

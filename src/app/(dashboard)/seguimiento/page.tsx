@@ -65,11 +65,11 @@ export default async function SeguimientoPage() {
           }
         />
         {summary.agenda.length === 0 ? (
-          <p className="px-5 py-6 text-sm text-zinc-500">No hay actividades registradas esta semana.</p>
+          <p className="px-4 sm:px-5 py-6 text-sm text-zinc-500">No hay actividades registradas esta semana.</p>
         ) : (
           <ul className="divide-y divide-zinc-100">
             {summary.agenda.map((item) => (
-              <li key={item.id} className="flex flex-col gap-2 px-5 py-3 sm:flex-row sm:items-center sm:gap-4">
+              <li key={item.id} className="flex flex-col gap-2 px-4 sm:px-5 py-3 sm:flex-row sm:items-center sm:gap-4">
                 <span className="w-24 shrink-0 text-sm text-zinc-500">{item.day ? short(item.day) : "—"}</span>
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium text-zinc-900">{item.activity}</p>
@@ -83,7 +83,7 @@ export default async function SeguimientoPage() {
           </ul>
         )}
         {summary.pending.length > 0 && (
-          <div className="border-t border-zinc-100 bg-amber-50/50 px-5 py-3">
+          <div className="border-t border-zinc-100 bg-amber-50/50 px-4 sm:px-5 py-3">
             <p className="mb-2 text-xs font-medium text-amber-800">Pendiente de semanas anteriores ({summary.pending.length})</p>
             {summary.pending.map((item) => (
               <div key={item.id} className="flex items-center gap-2 py-1 text-sm text-zinc-700">
@@ -98,14 +98,14 @@ export default async function SeguimientoPage() {
 
       <Card className="overflow-hidden">
         <CardHeader title={`Estado de las áreas · Semana ${currentWeek}`} />
-        <p className="px-5 pt-3 text-xs text-zinc-500">Último estado registrado en el ciclo. Abajo, las novedades de esta semana.</p>
+        <p className="px-4 sm:px-5 pt-3 text-xs text-zinc-500">Último estado registrado en el ciclo. Abajo, las novedades de esta semana.</p>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left text-xs text-zinc-500">
-                <th className="px-5 py-2.5 font-medium">Área / Pilar</th>
-                <th className="px-5 py-2.5 font-medium">¿Cómo va?</th>
-                <th className="px-5 py-2.5 font-medium">Novedades de la semana</th>
+                <th className="px-4 sm:px-5 py-2.5 font-medium">Área / Pilar</th>
+                <th className="px-4 sm:px-5 py-2.5 font-medium">¿Cómo va?</th>
+                <th className="px-4 sm:px-5 py-2.5 font-medium">Novedades de la semana</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-100">
@@ -114,16 +114,16 @@ export default async function SeguimientoPage() {
                 const areaEntries = summary.entries.filter((e) => e.areaId === area.id);
                 return (
                   <tr key={area.id} className="hover:bg-zinc-50/50">
-                    <td className="px-5 py-3">
+                    <td className="px-4 sm:px-5 py-3">
                       <span className="flex items-center gap-2 font-medium text-zinc-900">
                         <ColorDot color={area.color} />
                         {area.name}
                       </span>
                     </td>
-                    <td className="px-5 py-3">
+                    <td className="px-4 sm:px-5 py-3">
                       <StatusBadge status={status?.area_status ?? "sin_novedades"} />
                     </td>
-                    <td className="px-5 py-3">
+                    <td className="px-4 sm:px-5 py-3">
                       {areaEntries.length === 0 ? (
                         <span className="text-zinc-400">—</span>
                       ) : (
@@ -151,15 +151,15 @@ export default async function SeguimientoPage() {
 
       <Card className="overflow-hidden">
         <CardHeader title={`Temas abiertos (${summary.openIssues.length})`} />
-        <p className="px-5 pt-3 text-xs text-zinc-500">Dificultades y pedidos de apoyo que aún no están resueltos.</p>
+        <p className="px-4 sm:px-5 pt-3 text-xs text-zinc-500">Dificultades y pedidos de apoyo que aún no están resueltos.</p>
         {summary.openIssues.length === 0 ? (
-          <p className="px-5 py-6 text-sm text-zinc-500">No hay temas abiertos. ¡Todo al día!</p>
+          <p className="px-4 sm:px-5 py-6 text-sm text-zinc-500">No hay temas abiertos. ¡Todo al día!</p>
         ) : (
           <ul className="divide-y divide-zinc-100">
             {summary.openIssues.map((issue) => {
               const daysOpen = Math.max(0, diffDays(today, issue.date));
               return (
-                <li key={issue.id} className="flex flex-col gap-2 px-5 py-3 sm:flex-row sm:items-center sm:gap-4">
+                <li key={issue.id} className="flex flex-col gap-2 px-4 sm:px-5 py-3 sm:flex-row sm:items-center sm:gap-4">
                   <div className="w-20 shrink-0 text-xs text-zinc-400">
                     {short(issue.date)}
                     <br />

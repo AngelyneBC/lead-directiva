@@ -23,7 +23,7 @@ export default async function BitacoraPage() {
       <Card className="overflow-hidden">
         <CardHeader title="Últimas novedades" />
         {entries.length === 0 ? (
-          <p className="px-5 py-8 text-center text-sm text-zinc-500">
+          <p className="px-4 sm:px-5 py-8 text-center text-sm text-zinc-500">
             Aún no hay registros. Usa el formulario de arriba para agregar la primera novedad.
           </p>
         ) : (
@@ -31,7 +31,7 @@ export default async function BitacoraPage() {
             {entries.map((entry) => {
               const isIssue = entry.tipo === "dificultad" || entry.tipo === "pedido_de_apoyo";
               return (
-                <li key={entry.id} className="flex flex-col gap-3 px-5 py-4 sm:flex-row">
+                <li key={entry.id} className="flex flex-col gap-3 px-4 sm:px-5 py-4 sm:flex-row">
                   <div className="shrink-0 text-sm sm:w-28">
                     <p className="font-medium text-zinc-900">
                       {formatKey(entry.date, { day: "2-digit", month: "2-digit", year: "2-digit" })}

@@ -2,7 +2,7 @@ import { and, asc, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "d
 import { getCurrentUser } from "@/lib/auth/session";
 import { db } from "@/db";
 import { activityLog, areas, attachments, subareas, taskAssignees, taskComments, tasks, users } from "@/db/schema";
-import { canDeleteTask, canManageTask, canViewTask, canWorkOnTask, seesAllAreas, seesRestrictedArea, type SessionUser } from "@/lib/auth/permissions";
+import { canCloseTask, canDeleteTask, canManageTask, isAssignedOnly, canViewTask, canWorkOnTask, seesAllAreas, seesRestrictedArea, type SessionUser } from "@/lib/auth/permissions";
 import type { TaskPriority, TaskStatus } from "@/types";
 
 export type TaskListItem = {
@@ -23,8 +23,10 @@ export type TaskListItem = {
   subtaskDone: number;
   commentCount: number;
   canWork: boolean;
-  /** Puede cerrarla (completar / cancelar / reabrir): quien la creó o líderes del área */
+  /** Puede cerrarla sin revisión (completar / aprobar / reabrir) */
   canClose: boolean;
+  /** Puede editarla y asignarla: quien la creó o líderes del área */
+  canManage: boolean;
 };
 
 export type TaskFilters = {
@@ -104,7 +106,7 @@ export async function getTasks(user: SessionUser, f: TaskFilters = {}): Promise<
 
 async function decorate(
   user: SessionUser,
-  rows: Omit<TaskListItem, "assignees" | "subtaskTotal" | "subtaskDone" | "commentCount" | "canWork" | "canClose">[]
+  rows: Omit<TaskListItem, "assignees" | "subtaskTotal" | "subtaskDone" | "commentCount" | "canWork" | "canClose" | "canManage">[]
 ): Promise<TaskListItem[]> {
   if (rows.length === 0) return [];
   const ids = rows.map((r) => r.id);
@@ -143,7 +145,8 @@ async function decorate(
         subtaskDone: s?.done ?? 0,
         commentCount: comments.find((c) => c.taskId === r.id)?.n ?? 0,
         canWork: canWorkOnTask(user, r, a.map((x) => x.id)),
-        canClose: canManageTask(user, r),
+        canClose: canCloseTask(user, r, a.map((x) => x.id)),
+        canManage: canManageTask(user, r, a.map((x) => x.id)),
       };
     })
     .filter((t) => canViewTask(user, t, t.assignees.map((x) => x.id)));
@@ -198,7 +201,7 @@ export async function getTaskDetail(user: SessionUser, id: string) {
       .orderBy(asc(taskComments.createdAt)),
     getAttachments("task", id),
     db
-      .select({ id: activityLog.id, summary: activityLog.summary, createdAt: activityLog.createdAt, fullName: users.fullName })
+      .select({ id: activityLog.id, summary: activityLog.summary, createdAt: activityLog.createdAt, fullName: users.fullName, userId: activityLog.userId })
       .from(activityLog)
       .leftJoin(users, eq(users.id, activityLog.userId))
       .where(and(eq(activityLog.entityType, "task"), eq(activityLog.entityId, id)))
@@ -221,8 +224,10 @@ export async function getTaskDetail(user: SessionUser, id: string) {
     files,
     history,
     parent: parent[0] ?? null,
-    canManage: canManageTask(user, t.task),
-    canDelete: canDeleteTask(user, t.task),
+    canManage: canManageTask(user, t.task, assigneeIds),
+    canClose: canCloseTask(user, t.task, assigneeIds),
+    canDelete: canDeleteTask(user, t.task, assigneeIds),
+    canDuplicate: !t.task.parentTaskId && !isAssignedOnly(user, t.task, assigneeIds),
     canWork: canWorkOnTask(user, t.task, assigneeIds),
   };
 }

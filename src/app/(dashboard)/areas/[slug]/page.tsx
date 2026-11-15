@@ -86,7 +86,7 @@ export default async function AreaPage({ params }: { params: Promise<{ slug: str
       {area.slug === DIRECTIVA_SLUG ? (
         <Card>
           <CardHeader title="Conformación" action={<span className="text-xs text-zinc-400">Sin subáreas ni voluntarias</span>} />
-          <div className="grid gap-3 p-5 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 p-5 sm:grid-cols-3">
             {(["presidencia", "vicepresidencia", "chief_of_staff"] as const).map((role, i) => {
               const people = members.filter((m) => m.role === role);
               return (
@@ -127,7 +127,7 @@ export default async function AreaPage({ params }: { params: Promise<{ slug: str
       </Card>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
           <Card>
             <CardHeader
@@ -145,11 +145,11 @@ export default async function AreaPage({ params }: { params: Promise<{ slug: str
           <Card>
             <CardHeader title="Actividad reciente" />
             {activity.length === 0 ? (
-              <p className="px-5 py-6 text-sm text-zinc-500">Sin actividad.</p>
+              <p className="px-4 sm:px-5 py-6 text-sm text-zinc-500">Sin actividad.</p>
             ) : (
               <ul className="divide-y divide-zinc-100">
                 {activity.map((a) => (
-                  <li key={a.id} className="flex items-center gap-3 px-5 py-2.5 text-sm text-zinc-600">
+                  <li key={a.id} className="flex items-center gap-3 px-4 sm:px-5 py-2.5 text-sm text-zinc-600">
                     <Avatar name={a.fullName ?? "S"} src={a.avatarUrl} size={24} />
                     <p className="min-w-0 flex-1">
                       <span className="font-medium text-zinc-900">{a.fullName ?? "Sistema"}</span> {a.summary}
@@ -165,12 +165,12 @@ export default async function AreaPage({ params }: { params: Promise<{ slug: str
           <Card>
             <CardHeader title="Próximos eventos" />
             {events.length === 0 ? (
-              <p className="px-5 py-6 text-sm text-zinc-500">No hay eventos próximos.</p>
+              <p className="px-4 sm:px-5 py-6 text-sm text-zinc-500">No hay eventos próximos.</p>
             ) : (
               <ul className="divide-y divide-zinc-100">
                 {events.map((e) => (
                   <li key={e.id}>
-                    <Link href={`/calendario/eventos/${e.id}`} className="flex gap-3 px-5 py-2.5 hover:bg-zinc-50/70">
+                    <Link href={`/calendario/eventos/${e.id}`} className="flex gap-3 px-4 sm:px-5 py-2.5 hover:bg-zinc-50/70">
                       <span className="mt-1 h-8 w-1 rounded-full" style={{ backgroundColor: e.color }} />
                       <span className="min-w-0">
                         <span className="block truncate text-sm font-medium text-zinc-900">{e.title}</span>
@@ -189,7 +189,7 @@ export default async function AreaPage({ params }: { params: Promise<{ slug: str
             />
             <ul className="divide-y divide-zinc-100">
               {members.map((m) => (
-                <li key={`${m.userId}-${m.role}`} className="flex items-center gap-3 px-5 py-2.5">
+                <li key={`${m.userId}-${m.role}`} className="flex items-center gap-3 px-4 sm:px-5 py-2.5">
                   <Avatar name={m.fullName} src={m.avatarUrl} size={30} />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium text-zinc-800">{m.fullName}</p>
@@ -213,7 +213,7 @@ export default async function AreaPage({ params }: { params: Promise<{ slug: str
                   </div>
                 </li>
               ))}
-              {members.length === 0 && <li className="px-5 py-4 text-sm text-zinc-500">Sin integrantes asignados.</li>}
+              {members.length === 0 && <li className="px-4 sm:px-5 py-4 text-sm text-zinc-500">Sin integrantes asignados.</li>}
             </ul>
           </Card>
         </div>
@@ -271,16 +271,16 @@ async function AreaSummaryPage({
         </div>
       </Card>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader title="Próximos eventos" />
           {events.length === 0 ? (
-            <p className="px-5 py-6 text-sm text-zinc-500">No hay eventos próximos.</p>
+            <p className="px-4 sm:px-5 py-6 text-sm text-zinc-500">No hay eventos próximos.</p>
           ) : (
             <ul className="divide-y divide-zinc-100">
               {events.map((e) => (
                 <li key={e.id}>
-                  <Link href={`/calendario/eventos/${e.id}`} className="flex gap-3 px-5 py-2.5 hover:bg-zinc-50/70">
+                  <Link href={`/calendario/eventos/${e.id}`} className="flex gap-3 px-4 sm:px-5 py-2.5 hover:bg-zinc-50/70">
                     <span className="mt-1 h-8 w-1 rounded-full" style={{ backgroundColor: e.color }} />
                     <span className="min-w-0">
                       <span className="block truncate text-sm font-medium text-zinc-900">{e.title}</span>
@@ -296,13 +296,13 @@ async function AreaSummaryPage({
           <CardHeader title={`Equipo (${team.length})`} />
           <ul className="divide-y divide-zinc-100">
             {members.map((m) => (
-              <li key={`${m.userId}-${m.role}`} className="flex items-center gap-3 px-5 py-2.5">
+              <li key={`${m.userId}-${m.role}`} className="flex items-center gap-3 px-4 sm:px-5 py-2.5">
                 <Avatar name={m.fullName} src={m.avatarUrl} size={30} />
                 <p className="min-w-0 flex-1 truncate text-sm font-medium text-zinc-800">{m.fullName}</p>
                 <span className="text-xs text-zinc-500">{ROLE_LABELS[m.role]}</span>
               </li>
             ))}
-            {members.length === 0 && <li className="px-5 py-4 text-sm text-zinc-500">Sin integrantes asignados.</li>}
+            {members.length === 0 && <li className="px-4 sm:px-5 py-4 text-sm text-zinc-500">Sin integrantes asignados.</li>}
           </ul>
         </Card>
       </div>

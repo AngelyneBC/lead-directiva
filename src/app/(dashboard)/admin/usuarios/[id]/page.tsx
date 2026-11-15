@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { Trash2 } from "lucide-react";
+import { Mail, Trash2 } from "lucide-react";
 import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { permissions, userRoles, users } from "@/db/schema";
@@ -7,7 +7,7 @@ import { requireCapability } from "@/lib/auth/session";
 import { readEmail } from "@/lib/auth/email-crypto";
 import { getActiveAreas } from "@/lib/queries/common";
 import { DIRECTIVA_SLUG } from "@/lib/queries/areas";
-import { deleteUser, setUserActive } from "@/lib/actions/admin";
+import { deleteUser, resendWelcome, setUserActive } from "@/lib/actions/admin";
 import { formatDateTime } from "@/lib/dates";
 import { UserForm } from "@/components/admin/admin-forms";
 import { PasswordAdminCard } from "@/components/admin/password-admin";
@@ -37,6 +37,22 @@ export default async function EditUserPage({ params }: { params: Promise<{ id: s
         title={u.fullName}
         description={u.lastLoginAt ? `Último ingreso: ${formatDateTime(u.lastLoginAt)}` : "Aún no ha iniciado sesión"}
       />
+      {!u.lastLoginAt && u.isActive && (
+        <Card className="flex flex-col gap-3 border-amber-200 bg-amber-50/60 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-zinc-900">Aún no ha entrado a la plataforma</p>
+            <p className="text-xs text-zinc-600">
+              Reenvíale el correo de bienvenida con el enlace para entrar. Cuenta creada el {formatDateTime(u.createdAt)}.
+            </p>
+          </div>
+          <ActionButton
+            action={resendWelcome.bind(null, id)}
+            className="justify-center rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm font-medium whitespace-nowrap text-zinc-800 shadow-xs hover:bg-zinc-50"
+          >
+            <Mail className="size-4" /> Reenviar bienvenida
+          </ActionButton>
+        </Card>
+      )}
       <UserForm
         areas={areas.filter((a) => a.slug !== DIRECTIVA_SLUG)}
         values={{
@@ -61,6 +77,7 @@ export default async function EditUserPage({ params }: { params: Promise<{ id: s
           </div>
           <ActionButton
             action={setUserActive.bind(null, id, !u.isActive)}
+            success={u.isActive ? "Acceso desactivado." : "Acceso reactivado ✓"}
             confirm={u.isActive ? `¿Desactivar el acceso de ${u.fullName}?` : undefined}
             className={
               u.isActive

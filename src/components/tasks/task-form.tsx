@@ -8,6 +8,8 @@ import { FormError } from "@/components/ui";
 import { TASK_PRIORITY, TASK_STATUS } from "@/lib/labels";
 import type { TaskPriority, TaskStatus } from "@/types";
 import type { SubareaOption } from "@/lib/queries/subareas";
+import { addDays, todayKey, weekdayMon } from "@/lib/dates";
+import { cn } from "@/lib/utils";
 
 export type TaskFormValues = {
   id?: string;
@@ -97,7 +99,7 @@ export function TaskForm({
           <textarea id="description" name="description" rows={4} defaultValue={values.description} className="field" placeholder="Detalles, enlaces, criterios de terminado…" />
         </div>
         {!values.parentTaskId && (
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="label" htmlFor="areaId">Área</label>
               {lockedName ? (
@@ -185,10 +187,9 @@ export function TaskForm({
         </div>
       </div>
 
-      <div className="card grid gap-5 p-5 sm:grid-cols-2 sm:p-6">
-        <div>
-          <label className="label" htmlFor="dueDate">Fecha límite</label>
-          <input id="dueDate" type="date" name="dueDate" defaultValue={values.dueDate} className="field" />
+      <div className="card grid grid-cols-1 gap-5 p-5 sm:grid-cols-2 sm:p-6">
+        <div className="sm:col-span-2">
+          <DueDateField defaultValue={values.dueDate} />
         </div>
         <div>
           <label className="label" htmlFor="priority">Prioridad</label>
@@ -203,7 +204,10 @@ export function TaskForm({
         <div>
           <label className="label" htmlFor="status">Estado</label>
           <select id="status" name="status" defaultValue={values.status} className="field">
-            {(Object.keys(TASK_STATUS) as TaskStatus[]).map((s) => (
+            {/* Una tarea nueva empieza Pendiente o En proceso: la revisión y el cierre vienen después */}
+            {(Object.keys(TASK_STATUS) as TaskStatus[])
+              .filter((s) => values.id || s === "pendiente" || s === "en_proceso" || s === values.status)
+              .map((s) => (
               <option key={s} value={s}>
                 {TASK_STATUS[s].label}
               </option>
@@ -229,5 +233,62 @@ export function TaskForm({
         <SubmitButton pendingText="Guardando…">{values.id ? "Guardar cambios" : "Crear tarea"}</SubmitButton>
       </div>
     </form>
+  );
+}
+
+/** Fecha límite con atajos: Hoy, Mañana, Viernes, En 1 semana, Sin fecha */
+function DueDateField({ defaultValue }: { defaultValue: string }) {
+  const [value, setValue] = useState(defaultValue ?? "");
+  const today = todayKey();
+  // Próximo viernes (si hoy es viernes o fin de semana, el de la semana siguiente)
+  const dow = weekdayMon(today); // 0 = lunes … 6 = domingo
+  const friday = addDays(today, dow < 4 ? 4 - dow : 11 - dow);
+  const quick = [
+    { label: "Hoy", key: today },
+    { label: "Mañana", key: addDays(today, 1) },
+    { label: dow < 4 ? "Este viernes" : "Próximo viernes", key: friday },
+    { label: "En 1 semana", key: addDays(today, 7) },
+  ];
+  return (
+    <div>
+      <label className="label" htmlFor="dueDate">Fecha límite</label>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <input
+          id="dueDate"
+          type="date"
+          name="dueDate"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          className="field sm:w-48"
+        />
+        <div className="flex flex-wrap gap-1.5">
+          {quick.map((q) => (
+            <button
+              key={q.label}
+              type="button"
+              onClick={() => setValue(q.key)}
+              aria-pressed={value === q.key}
+              className={cn(
+                "rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+                value === q.key
+                  ? "border-brand-600 bg-brand-600 text-white"
+                  : "border-zinc-300 bg-white text-zinc-700 hover:border-brand-300 hover:text-brand-700"
+              )}
+            >
+              {q.label}
+            </button>
+          ))}
+          {value && (
+            <button
+              type="button"
+              onClick={() => setValue("")}
+              className="rounded-full px-2.5 py-1.5 text-xs font-medium text-zinc-500 hover:bg-zinc-100"
+            >
+              Sin fecha
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }

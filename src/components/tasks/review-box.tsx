@@ -1,14 +1,19 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { Check, Undo2 } from "lucide-react";
 import { reviewTask } from "@/lib/actions/tasks";
 import { SubmitButton } from "@/components/forms";
+import { toast } from "@/components/toast";
 
 /** Aprobar o devolver una tarea "En revisión" (con un comentario al devolverla) */
 export function ReviewBox({ taskId, compact }: { taskId: string; compact?: boolean }) {
   const [state, action] = useActionState(reviewTask, undefined);
   const [returning, setReturning] = useState(false);
+  useEffect(() => {
+    if (state?.ok) toast(state.message === "returned" ? "Devuelta con tu comentario. Le avisamos." : "Tarea aprobada y cerrada ✓");
+    else if (state?.error) toast(state.error, "error");
+  }, [state]);
 
   if (state?.ok) return <p className="text-xs font-medium text-emerald-700">Revisión guardada.</p>;
 

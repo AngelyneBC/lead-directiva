@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useState, type ReactNode } from "react";
 import {
   Bell,
   BarChart3,
@@ -23,6 +23,9 @@ import {
   X,
 } from "lucide-react";
 import { cn, initials } from "@/lib/utils";
+import { Toaster } from "@/components/toast";
+import { AvatarImg } from "@/components/ui/avatar-img";
+import { LiveRefresh } from "@/components/live-refresh";
 
 const ICONS = {
   home: Home,
@@ -108,8 +111,13 @@ export function AppShell({
       <div className="flex items-center gap-1">
         <Link href="/cuenta" title="Mi cuenta" className="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2 py-2 hover:bg-zinc-100">
         {user.avatarUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={user.avatarUrl} alt="" className="size-8 rounded-full object-cover" />
+          <AvatarImg
+            src={user.avatarUrl}
+            name={user.fullName}
+            style={{ width: 32, height: 32 }}
+            className="ring-0"
+            fallbackClassName="flex size-8 items-center justify-center rounded-full bg-brand-800 text-xs font-semibold text-white"
+          />
         ) : (
           <span className="flex size-8 items-center justify-center rounded-full bg-brand-800 text-xs font-semibold text-white">
             {initials(user.fullName)}
@@ -140,11 +148,13 @@ export function AppShell({
     </Link>
   );
 
+  // Mismos contadores que el menú lateral (ej. tareas por aprobar, solicitudes por atender)
+  const badgeOf = (href: string) => sections.flatMap((s) => s.items).find((i) => i.href === href)?.badge;
   const mobileTabs: NavItem[] = [
     { href: "/", label: "Inicio", icon: "home" },
     { href: "/calendario", label: "Calendario", icon: "calendar" },
-    { href: "/tareas", label: "Tareas", icon: "tasks" },
-    { href: "/solicitudes", label: "Solicitudes", icon: "requests" },
+    { href: "/tareas", label: "Tareas", icon: "tasks", badge: badgeOf("/tareas") },
+    { href: "/solicitudes", label: "Solicitudes", icon: "requests", badge: badgeOf("/solicitudes") },
   ];
 
   return (
@@ -215,6 +225,11 @@ export function AppShell({
         <main className="mx-auto w-full max-w-7xl px-4 pt-6 pb-24 sm:px-6 lg:px-8 lg:pb-10">{children}</main>
       </div>
 
+      <Suspense>
+        <Toaster />
+      </Suspense>
+      <LiveRefresh />
+
       {/* Barra inferior móvil */}
       <nav className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-zinc-200 bg-white/95 backdrop-blur lg:hidden">
         <ul className="grid grid-cols-5">
@@ -230,7 +245,14 @@ export function AppShell({
                     active ? "text-brand-700" : "text-zinc-500"
                   )}
                 >
-                  <Icon className="size-5" strokeWidth={active ? 2.25 : 1.75} />
+                  <span className="relative">
+                    <Icon className="size-5" strokeWidth={active ? 2.25 : 1.75} />
+                    {!!it.badge && (
+                      <span className="absolute -top-1.5 -right-2.5 min-w-4 rounded-full bg-accent-pink px-1 text-center text-[10px] leading-4 font-semibold text-white">
+                        {it.badge > 99 ? "99+" : it.badge}
+                      </span>
+                    )}
+                  </span>
                   {it.label}
                 </Link>
               </li>

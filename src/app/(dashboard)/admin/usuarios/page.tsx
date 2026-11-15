@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { asc } from "drizzle-orm";
-import { KeyRound, UserPlus } from "lucide-react";
+import { Download, FileSpreadsheet, KeyRound, UserPlus } from "lucide-react";
 import { db } from "@/db";
 import { userRoles, users } from "@/db/schema";
 import { requireCapability } from "@/lib/auth/session";
@@ -9,6 +9,7 @@ import { ROLE_LABELS } from "@/lib/auth/permissions";
 import { getActiveAreas } from "@/lib/queries/common";
 import { formatRelative } from "@/lib/dates";
 import { Avatar, Badge, ButtonLink, Card, PageHeader } from "@/components/ui";
+import { ClearFilters, FilterButton, FilterForm } from "@/components/filter-form";
 
 export const metadata = { title: "Usuarios" };
 
@@ -48,9 +49,21 @@ export default async function UsersAdminPage({ searchParams }: { searchParams: P
         title="Usuarios y accesos"
         description="Nadie se registra solo: agrega el correo de cada integrante para darle acceso."
         actions={
-          <ButtonLink href="/admin/usuarios/nuevo">
-            <UserPlus className="size-4" /> Agregar persona
-          </ButtonLink>
+          <>
+            <a
+              href="/api/admin/usuarios-excel"
+              title="Descargar todas las personas con sus roles (mismo formato que la plantilla)"
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium whitespace-nowrap text-zinc-700 hover:bg-zinc-100"
+            >
+              <Download className="size-4" /> Exportar Excel
+            </a>
+            <ButtonLink href="/admin/usuarios/importar" variant="secondary">
+              <FileSpreadsheet className="size-4" /> Carga masiva (Excel)
+            </ButtonLink>
+            <ButtonLink href="/admin/usuarios/nuevo">
+              <UserPlus className="size-4" /> Agregar persona
+            </ButtonLink>
+          </>
         }
       />
       {!emailEncryptionEnabled() ? (
@@ -66,14 +79,15 @@ export default async function UsersAdminPage({ searchParams }: { searchParams: P
           </p>
         )
       )}
-      <form className="mb-4 flex flex-wrap gap-2">
-        <input name="q" defaultValue={sp.q} placeholder="Buscar por nombre o correo" className="field max-w-xs" />
+      <FilterForm className="mb-4 flex flex-wrap items-center gap-2">
+        <input name="q" type="search" defaultValue={sp.q} placeholder="Buscar por nombre o correo" enterKeyHint="search" className="field max-w-xs" />
         <select name="estado" defaultValue={sp.estado ?? ""} className="field w-auto">
           <option value="">Activos ({rows.length - inactiveCount})</option>
           <option value="inactivos">Desactivados ({inactiveCount})</option>
         </select>
-        <button className="rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm font-medium shadow-xs hover:bg-zinc-50">Filtrar</button>
-      </form>
+        <FilterButton />
+        <ClearFilters href="/admin/usuarios" show={!!(sp.q || sp.estado)} />
+      </FilterForm>
       <Card>
         <ul className="divide-y divide-zinc-100">
           {list.map((u) => (
@@ -112,7 +126,7 @@ export default async function UsersAdminPage({ searchParams }: { searchParams: P
               </Link>
             </li>
           ))}
-          {list.length === 0 && <li className="px-5 py-8 text-center text-sm text-zinc-500">Sin resultados.</li>}
+          {list.length === 0 && <li className="px-4 sm:px-5 py-8 text-center text-sm text-zinc-500">Sin resultados.</li>}
         </ul>
       </Card>
     </div>

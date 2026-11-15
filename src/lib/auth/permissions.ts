@@ -229,17 +229,38 @@ export function canEditEvent(user: SessionUser, ev: { createdBy: string | null }
 type TaskLike = { isPrivate: boolean; areaId: string | null; createdBy: string | null };
 
 /**
- * Editar una tarea (título, detalle, fechas, personas, estado final): quien la creó y los líderes y sublíderes
- * de su área. La directiva y el admin no editan tareas ajenas: solo pueden borrarlas (ver canDeleteTask).
- * Las personas asignadas solo trabajan en ella (ver canWorkOnTask).
+ * ¿Le asignaron esta tarea (y no la creó)? Entonces solo trabaja en ella: cambia el estado (al terminar va a
+ * revisión), comenta, sube archivos y agrega subtareas. No la edita, no la reasigna, no la elimina ni la duplica,
+ * aunque sea líder del área o de la directiva.
+ * (Tareas antiguas sin creador registrado: el líder del área conserva el control.)
  */
-export function canManageTask(user: SessionUser, t: TaskLike) {
-  return t.createdBy === user.id || (!!t.areaId && user.leadAreaIds.includes(t.areaId));
+export function isAssignedOnly(user: SessionUser, t: TaskLike, assigneeIds: string[]) {
+  return !!t.createdBy && t.createdBy !== user.id && assigneeIds.includes(user.id);
 }
 
-/** Borrar una tarea: quien puede editarla, o la directiva / admin */
-export function canDeleteTask(user: SessionUser, t: TaskLike) {
-  return canManageTask(user, t) || user.isDirectiva || user.isAdmin;
+/**
+ * Editar una tarea (título, detalle, fechas, personas, estado final): quien la creó y los líderes y sublíderes
+ * de su área que no estén asignados a ella. La directiva y el admin no editan tareas ajenas: solo pueden
+ * borrarlas (ver canDeleteTask). Las personas asignadas solo trabajan en ella (ver canWorkOnTask).
+ */
+export function canManageTask(user: SessionUser, t: TaskLike, assigneeIds: string[] = []) {
+  if (t.createdBy === user.id) return true;
+  if (isAssignedOnly(user, t, assigneeIds)) return false;
+  return !!t.areaId && user.leadAreaIds.includes(t.areaId);
+}
+
+/**
+ * Cerrar una tarea (completarla / aprobarla / reabrirla) sin pasar por revisión: quien puede editarla.
+ * Si a ti te la asignaron, al terminarla va a "En revisión" y la aprueba quien te la dio.
+ */
+export function canCloseTask(user: SessionUser, t: TaskLike, assigneeIds: string[]) {
+  return canManageTask(user, t, assigneeIds);
+}
+
+/** Borrar una tarea: quien puede editarla, o la directiva / admin (nunca la persona a la que se le asignó) */
+export function canDeleteTask(user: SessionUser, t: TaskLike, assigneeIds: string[] = []) {
+  if (isAssignedOnly(user, t, assigneeIds)) return false;
+  return canManageTask(user, t, assigneeIds) || user.isDirectiva || user.isAdmin;
 }
 
 /**

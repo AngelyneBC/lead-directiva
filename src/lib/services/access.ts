@@ -4,7 +4,9 @@ import { announcements, eventAreas, eventParticipants, events, requests, taskAss
 import {
   canEditEvent,
   canDeleteTask,
+  isAssignedOnly,
   canManageTask,
+  canCloseTask,
   canRespondRequest,
   canDeleteAnnouncement,
   canEditAnnouncement,
@@ -28,8 +30,11 @@ export async function taskAccess(user: SessionUser, id: string) {
     assigneeIds,
     canView: canViewTask(user, task, assigneeIds),
     canWork: canWorkOnTask(user, task, assigneeIds),
-    canManage: canManageTask(user, task),
-    canDelete: canDeleteTask(user, task),
+    canManage: canManageTask(user, task, assigneeIds),
+    canClose: canCloseTask(user, task, assigneeIds),
+    canDelete: canDeleteTask(user, task, assigneeIds),
+    /** Duplicar: no si solo está asignada */
+    canDuplicate: !task.parentTaskId && !isAssignedOnly(user, task, assigneeIds),
   };
 }
 

@@ -5,20 +5,21 @@ import { requireUser } from "@/lib/auth/session";
 import { can, ROLE_LABELS, seesAllAreas } from "@/lib/auth/permissions";
 import { syncAlertsForUser, unreadCount } from "@/lib/services/activity";
 import { getRequestsToAttend } from "@/lib/queries/requests";
+import { getTasksToReview } from "@/lib/queries/tasks";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
 
   // Alertas automáticas (tareas por vencer / recordatorios) sin necesidad de cron
   await syncAlertsForUser(user.id).catch((e) => console.error("syncAlerts", e));
-  const [unread, toAttend] = await Promise.all([unreadCount(user.id), getRequestsToAttend(user)]);
+  const [unread, toAttend, toReview] = await Promise.all([unreadCount(user.id), getRequestsToAttend(user), getTasksToReview(user)]);
 
   const sections: NavSection[] = [
     {
       items: [
         { href: "/", label: "Inicio", icon: "home" },
         { href: "/calendario", label: "Calendario", icon: "calendar" },
-        { href: "/tareas", label: "Tareas", icon: "tasks" },
+        { href: "/tareas", label: "Tareas", icon: "tasks", badge: toReview.length },
         { href: "/solicitudes", label: "Solicitudes", icon: "requests", badge: toAttend.length },
         { href: "/comunicados", label: "Comunicados", icon: "announcements" },
         // Voluntarias: entran directo a su área

@@ -15,7 +15,7 @@ const ICONS: Record<LinkKind, { icon: typeof Link2; cls: string }> = {
 export function LinkList({ links }: { links: LinkItem[] }) {
   if (!links.length) return null;
   return (
-    <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+    <ul className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
       {links.map((l) => {
         const k = linkKind(l.url);
         const { icon: Icon, cls } = ICONS[k.kind];

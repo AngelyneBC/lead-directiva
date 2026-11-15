@@ -90,7 +90,7 @@ export function RequestDetailView({
       </div>
 
       {/* En el celular: detalle → seguimiento → archivos. En pantalla grande, archivos a la derecha */}
-      <div className="grid gap-5 sm:gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-5 sm:gap-6 lg:grid-cols-3">
         <Card className="p-4 sm:p-5 lg:col-span-2">
           <p className="mb-3 text-xs text-zinc-500">
             Enviada por <span className="font-medium text-zinc-700">{r.creatorName ?? "—"}</span> · {formatDateTime(r.createdAt)}

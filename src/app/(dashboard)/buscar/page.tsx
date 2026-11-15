@@ -139,7 +139,7 @@ function Section({ title, icon, children }: { title: string; icon: React.ReactNo
 
 function Row({ href, title, meta, color, download }: { href: string; title: string; meta: string; color?: string; download?: string }) {
   return (
-    <li className="flex items-center gap-3 px-5 py-2.5 hover:bg-zinc-50/70">
+    <li className="flex items-center gap-3 px-4 sm:px-5 py-2.5 hover:bg-zinc-50/70">
       {color && <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: color }} />}
       <Link href={href} className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium text-zinc-900">{title}</span>

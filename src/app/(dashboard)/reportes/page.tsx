@@ -151,8 +151,8 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
           </div>
         </div>
         <details className="border-t border-zinc-100">
-          <summary className="cursor-pointer px-5 py-3 text-xs font-medium text-zinc-500 hover:text-zinc-800">Ver como tabla</summary>
-          <div className="overflow-x-auto px-5 pb-4">
+          <summary className="cursor-pointer px-4 sm:px-5 py-3 text-xs font-medium text-zinc-500 hover:text-zinc-800">Ver como tabla</summary>
+          <div className="overflow-x-auto px-4 sm:px-5 pb-4">
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-xs text-zinc-500">
@@ -181,7 +181,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
         </details>
       </Card>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader title={`Asistencia a eventos (${range} días)`} />
           <div className="space-y-3 p-5">
@@ -213,7 +213,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
             {(Object.keys(REQUEST_STATUS) as (keyof typeof REQUEST_STATUS)[]).map((s) => {
               const n = reqStatus.find((x) => x.status === s)?.n ?? 0;
               return (
-                <li key={s} className="flex items-center justify-between px-5 py-2.5">
+                <li key={s} className="flex items-center justify-between px-4 sm:px-5 py-2.5">
                   <span className={`rounded-md px-2 py-0.5 text-xs font-medium ${REQUEST_STATUS[s].cls}`}>{REQUEST_STATUS[s].label}</span>
                   <span className="text-sm font-semibold tabular-nums">{n}</span>
                 </li>
@@ -244,13 +244,13 @@ function MonthlyReports({ today }: { today: string }) {
   return (
     <Card id="bitacora-mensual" className="scroll-mt-20">
       <CardHeader title="Bitácora mensual (PDF)" />
-      <p className="px-5 pt-3 text-xs text-zinc-500">
+      <p className="px-4 sm:px-5 pt-3 text-xs text-zinc-500">
         El día 1 de cada mes llega un correo a Presidencia, Vicepresidencia y Chief of Staff con el enlace al reporte del mes
         anterior.
       </p>
       <ul className="divide-y divide-zinc-100">
         {months.map((p, i) => (
-          <li key={p.key} className="flex items-center justify-between gap-3 px-5 py-2.5">
+          <li key={p.key} className="flex items-center justify-between gap-3 px-4 sm:px-5 py-2.5">
             <span className="flex min-w-0 items-center gap-2 text-sm text-zinc-800">
               <FileText className="size-4 shrink-0 text-zinc-400" />
               <span className="truncate">{p.title}</span>

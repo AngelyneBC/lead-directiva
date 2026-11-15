@@ -10,7 +10,7 @@ import { TASK_PRIORITY } from "@/lib/labels";
 import { ReviewBox } from "@/components/tasks/review-box";
 import { ActionButton, Attachments } from "@/components/forms";
 import { Avatar, Badge, ButtonLink, Card, CardHeader } from "@/components/ui";
-import { DueBadge, StatusSelect, TaskList } from "@/components/tasks/task-ui";
+import { DoneToggle, DueBadge, StatusSelect, TaskList } from "@/components/tasks/task-ui";
 import { CommentForm, SubtaskForm } from "@/components/tasks/task-detail";
 
 export default async function TaskPage({ params }: { params: Promise<{ id: string }> }) {
@@ -21,8 +21,19 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
   if (!t) notFound();
 
   const done = t.subtasks.filter((s) => s.status === "completado").length;
+  const openSubtasks = t.subtasks.filter((s) => s.status !== "completado" && s.status !== "cancelado").length;
+
+  // En revisión: quién la marcó como completada (último cambio a "En revisión") y quién la aprueba
+  const marked = t.history.find((h) => h.summary.endsWith("a En revisión"));
+  const markedByMe = marked?.userId === user.id;
+  const approver = t.createdBy === user.id ? "ti" : (t.creatorName ?? "quien la asignó");
+  const reviewText = t.canClose
+    ? `${marked ? `${markedByMe ? "La marcaste" : `${marked.fullName} la marcó`} como completada` : "Está lista para revisión"}. Revísala: al aprobarla se cierra; si falta algo, devuélvela con un comentario.`
+    : markedByMe
+      ? `La marcaste como completada y está en revisión. Se cerrará cuando ${approver} la apruebe.`
+      : `${marked ? `${marked.fullName} la marcó como completada` : "Está en revisión"}. Espera la aprobación de ${approver}.`;
   // Duplicar: solo tareas principales, en un área donde puede crear tareas
-  const canDuplicate = !t.parentTaskId && canCreateTaskIn(user, t.areaId);
+  const canDuplicate = t.canDuplicate && canCreateTaskIn(user, t.areaId);
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
@@ -45,7 +56,7 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
               </Badge>
             )}
           </div>
-          <h1 className="text-2xl font-semibold tracking-tight">{t.title}</h1>
+          <h1 className="text-2xl font-semibold tracking-tight break-words">{t.title}</h1>
         </div>
         {(t.canManage || t.canDelete || canDuplicate) && (
           <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -76,18 +87,30 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
         )}
       </div>
 
-      {t.status === "en_revision" && (
-        <div className="flex flex-col gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-sm text-amber-900">
-            {t.canManage
-              ? "Esta tarea está en revisión: la marcaron como terminada. ¿La apruebas o la devuelves?"
-              : "Enviada a revisión: la aprobará quien la creó o un líder del área."}
+      {/* Si te la asignaron: un solo paso, marcarla como completada (la aprueba quien la creó) */}
+      {t.canWork && !t.canClose && t.status !== "completado" && t.status !== "cancelado" && t.status !== "en_revision" && (
+        <div className="flex flex-col gap-3 rounded-xl border border-zinc-200 bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-sm text-zinc-600">
+            ¿Ya la terminaste? Márcala como completada y le avisamos a {t.creatorName ?? "quien te la asignó"} para que la apruebe.
           </p>
-          {t.canManage && <ReviewBox taskId={id} />}
+          <DoneToggle id={id} status={t.status} canClose={false} openSubtasks={openSubtasks} withLabel />
         </div>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      {t.status === "en_revision" && (
+        <div className="flex flex-col gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-sm text-amber-900">
+            {reviewText}
+          </p>
+          {t.canClose ? (
+            <ReviewBox taskId={id} />
+          ) : (
+            t.canWork && <DoneToggle id={id} status={t.status} canClose={false} withLabel />
+          )}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
           {t.description && (
             <Card className="p-5 text-sm leading-relaxed whitespace-pre-wrap text-zinc-700">{t.description}</Card>
@@ -118,7 +141,7 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
                   <SubtaskForm parentId={id} />
                 </div>
               ) : (
-                t.subtasks.length === 0 && <p className="px-5 py-4 text-sm text-zinc-500">Sin subtareas.</p>
+                t.subtasks.length === 0 && <p className="px-4 sm:px-5 py-4 text-sm text-zinc-500">Sin subtareas.</p>
               )}
             </Card>
           )}
@@ -137,6 +160,7 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
                         <span className="ml-auto opacity-0 group-hover:opacity-100">
                           <ActionButton
                             action={deleteTaskComment.bind(null, c.id)}
+                            success="Comentario eliminado."
                             confirm="¿Eliminar comentario?"
                             className="text-xs text-zinc-400 hover:text-red-600"
                           >
@@ -158,7 +182,7 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
           <Card className="divide-y divide-zinc-100">
             <div className="flex items-center justify-between gap-3 px-4 py-3">
               <span className="text-sm text-zinc-500">Estado</span>
-              <StatusSelect id={id} value={t.status} disabled={!t.canWork} canClose={t.canManage} />
+              <StatusSelect id={id} value={t.status} disabled={!t.canWork} canClose={t.canClose} openSubtasks={openSubtasks} />
             </div>
             <div className="flex items-center justify-between gap-3 px-4 py-3">
               <span className="flex items-center gap-2 text-sm text-zinc-500">

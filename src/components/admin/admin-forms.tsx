@@ -43,7 +43,7 @@ export function UserForm({
   return (
     <form action={action} className="space-y-6">
       {values.id && <input type="hidden" name="id" value={values.id} />}
-      <div className="card grid gap-5 p-5 sm:grid-cols-2 sm:p-6">
+      <div className="card grid grid-cols-1 gap-5 p-5 sm:grid-cols-2 sm:p-6">
         <div className="sm:col-span-2">
           <label className="label" htmlFor="email">Correo</label>
           <input id="email" name="email" type="email" required defaultValue={values.email} className="field" placeholder="nombre@correo.com" />
@@ -151,9 +151,17 @@ export function UserForm({
       </div>
 
       <FormError message={state?.error} />
-      <div className="flex justify-end gap-2">
-        <Link href="/admin/usuarios" className="rounded-lg px-4 py-2 text-sm font-medium text-zinc-600 hover:bg-zinc-100">Cancelar</Link>
-        <SubmitButton pendingText="Guardando…">{values.id ? "Guardar cambios" : "Dar acceso"}</SubmitButton>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
+        {!values.id && (
+          <label className="flex items-center gap-2 text-sm text-zinc-700 sm:mr-auto">
+            <input type="checkbox" name="sendWelcome" defaultChecked className="size-4 rounded border-zinc-300" />
+            Avisarle por correo que ya tiene acceso
+          </label>
+        )}
+        <div className="flex justify-end gap-2">
+          <Link href="/admin/usuarios" className="rounded-lg px-4 py-2 text-sm font-medium text-zinc-600 hover:bg-zinc-100">Cancelar</Link>
+          <SubmitButton pendingText="Guardando…">{values.id ? "Guardar cambios" : "Dar acceso"}</SubmitButton>
+        </div>
       </div>
     </form>
   );
@@ -279,7 +287,7 @@ export function PurgeNotificationsForm() {
       }}
       className="space-y-4"
     >
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className="block">
           <span className="mb-1 block text-sm font-medium text-zinc-700">Antigüedad</span>
           <select name="weeks" defaultValue="4" className="field">

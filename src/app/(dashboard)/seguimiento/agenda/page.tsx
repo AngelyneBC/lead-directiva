@@ -39,11 +39,11 @@ export default async function AgendaPage() {
       <Card className="overflow-hidden">
         <CardHeader title={`Esta semana (${agenda.length})`} />
         {agenda.length === 0 ? (
-          <p className="px-5 py-6 text-sm text-zinc-500">No hay actividades esta semana.</p>
+          <p className="px-4 sm:px-5 py-6 text-sm text-zinc-500">No hay actividades esta semana.</p>
         ) : (
           <ul className="divide-y divide-zinc-100">
             {agenda.map((item) => (
-              <li key={item.id} className="flex flex-col gap-3 px-5 py-3 sm:flex-row sm:items-center">
+              <li key={item.id} className="flex flex-col gap-3 px-4 sm:px-5 py-3 sm:flex-row sm:items-center">
                 <span className="w-24 shrink-0 text-sm text-zinc-500">
                   {item.day ? formatKey(item.day, { weekday: "short", day: "2-digit", month: "2-digit" }) : "Sin día"}
                 </span>
@@ -68,7 +68,7 @@ export default async function AgendaPage() {
           <CardHeader title={`Pendiente de semanas anteriores (${pending.length})`} className="bg-amber-50" />
           <ul className="divide-y divide-zinc-100">
             {pending.map((item) => (
-              <li key={item.id} className="flex flex-col gap-3 px-5 py-3 sm:flex-row sm:items-center">
+              <li key={item.id} className="flex flex-col gap-3 px-4 sm:px-5 py-3 sm:flex-row sm:items-center">
                 <span className="w-16 text-xs text-zinc-400">S{item.weekNumber}</span>
                 <div className="flex-1">
                   <p className="text-sm font-medium text-zinc-900">{item.activity}</p>

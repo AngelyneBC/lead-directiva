@@ -26,9 +26,28 @@
   color-scheme: light;
 }
 
+html,
+body {
+  /* Nada debe mover la página de lado en el celular (clip no rompe position: sticky) */
+  overflow-x: clip;
+}
+
 body {
   @apply bg-zinc-50 text-zinc-900 antialiased;
   font-family: var(--font-sans);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+/* Hijos de grid/flex: que el texto largo se corte o salte de línea en vez de ensanchar la columna */
+.grid > *,
+main {
+  min-width: 0;
+}
+
+/* Palabras o enlaces muy largos sin espacios no deben salirse de las tarjetas */
+.card {
+  overflow-wrap: break-word;
 }
 
 /* Línea de acento con el degradado del logo */
@@ -115,4 +134,20 @@ body {
   height: 0;
   pointer-events: none;
   color: var(--color-zinc-400);
+}
+
+/* Entrada suave de los mensajes breves */
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.animate-in {
+  animation: toast-in 0.18s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-in {
+    animation: none;
+  }
 }

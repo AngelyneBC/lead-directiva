@@ -7,7 +7,8 @@ import { updateTaskStatus } from "@/lib/actions/tasks";
 import { BOARD_STATUSES, TASK_PRIORITY, TASK_STATUS } from "@/lib/labels";
 import { dueLabel } from "@/lib/dates";
 import { cn } from "@/lib/utils";
-import { AvatarStack } from "@/components/ui";
+import { AssignButton } from "@/components/tasks/assign-button";
+import { toast } from "@/components/toast";
 import type { TaskListItem } from "@/lib/queries/tasks";
 import type { TaskStatus } from "@/types";
 
@@ -19,11 +20,14 @@ export function StatusSelect({
   value,
   disabled,
   canClose = true,
+  openSubtasks = 0,
 }: {
   id: string;
   value: TaskStatus;
   disabled?: boolean;
   canClose?: boolean;
+  /** Subtareas sin terminar: al completar se pregunta si se cierran también */
+  openSubtasks?: number;
 }) {
   const [pending, start] = useTransition();
   const [current, setCurrent] = useOptimistic(value);
@@ -32,6 +36,8 @@ export function StatusSelect({
   const options = (Object.keys(TASK_STATUS) as TaskStatus[]).filter(
     (s) => canClose || s === value || (s !== "cancelado" && s !== "completado")
   );
+  // Si te la asignaron, el estado es automático: se ve, pero lo decide quien la creó
+  if (!canClose) return <StatusBadge status={value} />;
   return (
     <span className="inline-flex flex-col">
       <select
@@ -41,10 +47,18 @@ export function StatusSelect({
         onChange={(e) => {
           const v = e.target.value as TaskStatus;
           setError(null);
+          const opts = confirmSubtasks(!canClose && v === "completado" ? "en_revision" : v, openSubtasks);
+          if (!opts) {
+            e.target.value = current;
+            return;
+          }
           start(async () => {
             setCurrent(v);
-            const r = await updateTaskStatus(id, v);
-            if (r?.error) setError(r.error);
+            const r = await updateTaskStatus(id, v, opts);
+            if (r?.error) {
+              setError(r.error);
+              toast(r.error, "error");
+            } else toast(statusMessage(r?.message as TaskStatus, canClose));
           });
         }}
         className={cn(
@@ -63,57 +77,173 @@ export function StatusSelect({
   );
 }
 
+/** Estado de solo lectura (para quien tiene la tarea asignada) */
+export function StatusBadge({ status }: { status: TaskStatus }) {
+  return (
+    <span
+      title="El estado lo decide quien te asignó la tarea. Tú la marcas como completada con el círculo."
+      className={cn("inline-flex rounded-md px-2 py-1 text-xs font-medium whitespace-nowrap ring-1 ring-black/5", TASK_STATUS[status].cls)}
+    >
+      {TASK_STATUS[status].label}
+    </span>
+  );
+}
+
 /**
- * Casilla rápida. Quien puede cerrarla: completar / reabrir (y aprobar las que están en revisión).
- * Quien solo está asignada: la envía a revisión.
+ * Casilla rápida.
+ *  - Quien puede cerrarla (la creó / lidera el área sin estar asignada): completar, reabrir y aprobar las que están en revisión.
+ *  - Quien la tiene asignada: al marcarla se envía a revisión (sale con check y tachada, pero no desaparece
+ *    hasta que quien se la dio la aprueba). Mientras tanto puede desmarcarla.
  */
 export function DoneToggle({
   id,
   status,
   disabled,
   canClose = true,
+  openSubtasks = 0,
+  withLabel = false,
 }: {
   id: string;
   status: TaskStatus;
   disabled?: boolean;
   canClose?: boolean;
+  openSubtasks?: number;
+  /** Botón con texto (detalle de la tarea, tablero) en vez de solo el círculo */
+  withLabel?: boolean;
 }) {
   const [pending, start] = useTransition();
   const [current, setCurrent] = useOptimistic(status);
+  const [error, setError] = useState<string | null>(null);
   const done = current === "completado";
   const review = current === "en_revision";
-  // Asignada: no puede reabrir una cerrada ni deshacer el envío a revisión desde aquí
-  const locked = !canClose && (done || current === "cancelado" || review);
-  const next: TaskStatus = done ? "pendiente" : canClose ? "completado" : "en_revision";
+  // Asignada: no puede reabrir una tarea cerrada
+  const locked = !canClose && (done || current === "cancelado");
+  const next: TaskStatus = done
+    ? "pendiente"
+    : review
+      ? canClose
+        ? "completado"
+        : "en_proceso"
+      : canClose
+        ? "completado"
+        : "en_revision";
   const label = done
-    ? "Marcar como pendiente"
+    ? canClose
+      ? "Reabrir (marcar como pendiente)"
+      : "Completada y aprobada"
     : review
       ? canClose
         ? "Aprobar (marcar como completada)"
-        : "En revisión: la aprueba quien la creó o tu líder"
+        : "En revisión: espera la aprobación de quien te la asignó. Toca para desmarcarla."
       : canClose
         ? "Marcar como completada"
-        : "Marcar como terminada (se envía a revisión)";
+        : "Marcar como completada (se envía a revisión)";
   return (
     <button
       type="button"
       disabled={disabled || pending || locked}
-      title={label}
-      onClick={() =>
+      title={error ?? label}
+      onClick={() => {
+        const opts = confirmSubtasks(next, openSubtasks);
+        if (!opts) return;
         start(async () => {
+          setError(null);
           setCurrent(next);
-          await updateTaskStatus(id, next);
-        })
-      }
+          const r = await updateTaskStatus(id, next, opts);
+          if (r?.error) {
+            setError(r.error);
+            toast(r.error, "error");
+          } else toast(statusMessage(r?.message as TaskStatus, canClose));
+        });
+      }}
       className={cn(
-        "shrink-0 rounded-full disabled:cursor-default",
-        done ? "text-emerald-500" : review ? "text-amber-500" : "text-zinc-300 hover:text-zinc-500"
+        withLabel
+          ? "inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium disabled:cursor-default"
+          : "-m-1.5 flex size-8 shrink-0 items-center justify-center rounded-full disabled:cursor-default",
+        withLabel &&
+          (done || (review && !canClose)
+            ? "border-emerald-200 bg-emerald-50"
+            : review
+              ? "border-amber-200 bg-amber-50"
+              : "border-zinc-300 bg-white text-zinc-700 hover:border-emerald-300 hover:bg-emerald-50"),
+        done
+          ? "text-emerald-500"
+          : review
+            ? canClose
+              ? "text-amber-500 hover:text-emerald-500"
+              : "text-emerald-500/70"
+            : "text-zinc-300 hover:text-zinc-500",
+        error && "text-red-500"
       )}
       aria-label={label}
     >
-      {done ? <CheckCircle2 className="size-5" /> : review ? <CircleDot className="size-5" /> : <Circle className="size-5" />}
+      {done || (review && !canClose) ? (
+        <CheckCircle2 className="size-5" />
+      ) : review ? (
+        <CircleDot className="size-5" />
+      ) : (
+        <Circle className="size-5" />
+      )}
+      {withLabel && (
+        <span className="text-zinc-700">
+          {done
+            ? canClose
+              ? "Completada · reabrir"
+              : "Completada"
+            : review
+              ? canClose
+                ? "Aprobar"
+                : "Completada · en revisión (desmarcar)"
+              : "Marcar como completada"}
+        </span>
+      )}
     </button>
   );
+}
+
+/**
+ * Antes de dar por terminada una tarea con subtareas abiertas: confirmar que también se cierran.
+ * Devuelve null si la persona cancela.
+ */
+function confirmSubtasks(next: TaskStatus, openSubtasks: number): { closeSubtasks?: boolean } | null {
+  if (openSubtasks <= 0 || (next !== "completado" && next !== "en_revision")) return {};
+  const n = openSubtasks === 1 ? "1 subtarea sin terminar" : `${openSubtasks} subtareas sin terminar`;
+  return window.confirm(`Esta tarea tiene ${n}.
+
+¿Marcarlas también como completadas?`) ? { closeSubtasks: true } : null;
+}
+
+/** Mensaje breve tras cambiar el estado */
+function statusMessage(s: TaskStatus | undefined, canClose: boolean) {
+  switch (s) {
+    case "completado":
+      return canClose ? "Tarea completada ✓" : "Completada ✓";
+    case "en_revision":
+      return "Enviada a revisión ✓ Le avisamos a quien te la asignó.";
+    case "en_proceso":
+      return "Tarea en proceso.";
+    case "pendiente":
+      return "Tarea reabierta.";
+    case "cancelado":
+      return "Tarea cancelada.";
+    default:
+      return "Estado actualizado ✓";
+  }
+}
+
+/** Etiqueta para las tareas en revisión: la persona asignada espera; quien la asignó debe aprobar */
+export function ReviewBadge({ status, canClose }: { status: TaskStatus; canClose: boolean }) {
+  if (status !== "en_revision") return null;
+  return (
+    <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap text-amber-800 ring-1 ring-amber-200">
+      {canClose ? "Por aprobar" : "En revisión"}
+    </span>
+  );
+}
+
+/** Tachada: completada, o enviada a revisión por la persona asignada */
+function struck(t: { status: TaskStatus; canClose: boolean }) {
+  return t.status === "completado" || (t.status === "en_revision" && !t.canClose);
 }
 
 export function DueBadge({ due, status }: { due: string | null; status: TaskStatus }) {
@@ -168,13 +298,13 @@ export function TaskList({ tasks, showArea = true }: { tasks: TaskListItem[]; sh
     <ul className="divide-y divide-zinc-100">
       {tasks.map((t) => (
         <li key={t.id} className="flex items-center gap-3 px-4 py-3 hover:bg-zinc-50/60 sm:px-5">
-          <DoneToggle id={t.id} status={t.status} disabled={!t.canWork} canClose={t.canClose} />
+          <DoneToggle id={t.id} status={t.status} disabled={!t.canWork} canClose={t.canClose} openSubtasks={t.subtaskTotal - t.subtaskDone} />
           <div className="min-w-0 flex-1">
             <Link
               href={`/tareas/${t.id}`}
               className={cn(
                 "block truncate text-sm font-medium text-zinc-900 hover:text-brand-700",
-                t.status === "completado" && "text-zinc-400 line-through"
+                struck(t) && "text-zinc-400 line-through decoration-zinc-400"
               )}
             >
               {t.isPrivate && <Lock className="mr-1 inline size-3 text-zinc-400" />}
@@ -190,16 +320,17 @@ export function TaskList({ tasks, showArea = true }: { tasks: TaskListItem[]; sh
               {t.subareaName && (
                 <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-[11px] text-zinc-600">{t.subareaName}</span>
               )}
-              <DueBadge due={t.dueDate} status={t.status} />
-              <PriorityBadge p={t.priority} />
+              <ReviewBadge status={t.status} canClose={t.canClose} />
+              {!struck(t) && <DueBadge due={t.dueDate} status={t.status} />}
+              {!struck(t) && <PriorityBadge p={t.priority} />}
               <Meta t={t} />
             </div>
           </div>
-          <div className="hidden sm:block">
-            <AvatarStack people={t.assignees} />
+          <div className="shrink-0">
+            <AssignButton taskId={t.id} assignees={t.assignees} canAssign={t.canManage} max={2} />
           </div>
           <div className="hidden md:block">
-            <StatusSelect id={t.id} value={t.status} disabled={!t.canWork} canClose={t.canClose} />
+            <StatusSelect id={t.id} value={t.status} disabled={!t.canWork} canClose={t.canClose} openSubtasks={t.subtaskTotal - t.subtaskDone} />
           </div>
         </li>
       ))}
@@ -236,11 +367,13 @@ export function TaskBoard({ tasks }: { tasks: TaskListItem[] }) {
     }
     // Asignada: Completado se convierte en En revisión
     if (!t.canClose && status === "completado") status = "en_revision";
+    const opts = confirmSubtasks(status, t.subtaskTotal - t.subtaskDone);
+    if (!opts) return;
     setError(null);
     const before = items;
     setItems((list) => list.map((x) => (x.id === id ? { ...x, status } : x)));
     start(async () => {
-      const r = await updateTaskStatus(id, status);
+      const r = await updateTaskStatus(id, status, opts);
       if (r?.error) {
         setItems(before);
         setError(r.error);
@@ -281,12 +414,12 @@ export function TaskBoard({ tasks }: { tasks: TaskListItem[] }) {
                 {col.map((t) => (
                   <div
                     key={t.id}
-                    draggable={t.canWork}
+                    draggable={t.canClose}
                     onDragStart={() => setDragId(t.id)}
                     onDragEnd={() => setDragId(null)}
                     className={cn(
                       "rounded-lg border border-zinc-200 bg-white p-3 shadow-xs",
-                      t.canWork && "cursor-grab active:cursor-grabbing",
+                      t.canClose && "cursor-grab active:cursor-grabbing",
                       dragId === t.id && "opacity-50"
                     )}
                   >
@@ -296,20 +429,33 @@ export function TaskBoard({ tasks }: { tasks: TaskListItem[] }) {
                         {t.areaName}
                       </span>
                     )}
-                    <Link href={`/tareas/${t.id}`} className="block text-sm font-medium text-zinc-900 hover:text-brand-700">
+                    <Link
+                      href={`/tareas/${t.id}`}
+                      className={cn(
+                        "block text-sm font-medium break-words text-zinc-900 hover:text-brand-700",
+                        struck(t) && "text-zinc-400 line-through decoration-zinc-400"
+                      )}
+                    >
                       {t.isPrivate && <Lock className="mr-1 inline size-3 text-zinc-400" />}
                       {t.title}
                     </Link>
-                    <div className="mt-2.5 flex items-center gap-2">
+                    <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                      <ReviewBadge status={t.status} canClose={t.canClose} />
                       <DueBadge due={t.dueDate} status={t.status} />
                       <PriorityBadge p={t.priority} />
                       <Meta t={t} />
                       <span className="ml-auto">
-                        <AvatarStack people={t.assignees} max={2} />
+                        <AssignButton taskId={t.id} assignees={t.assignees} canAssign={t.canManage} max={2} />
                       </span>
                     </div>
-                    {/* En táctil no hay drag & drop: selector de estado */}
-                    {t.canWork && (
+                    {/* Si te la asignaron: solo marcarla como completada (pasa a revisión) */}
+                    {t.canWork && !t.canClose && t.status !== "completado" && (
+                      <div className="mt-2">
+                        <DoneToggle id={t.id} status={t.status} canClose={false} openSubtasks={t.subtaskTotal - t.subtaskDone} withLabel />
+                      </div>
+                    )}
+                    {/* En táctil no hay drag & drop: selector de estado (solo quien decide el estado) */}
+                    {t.canClose && (
                       <div className="mt-2 lg:hidden">
                         <select
                           value={t.status}

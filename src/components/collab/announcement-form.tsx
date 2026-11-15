@@ -297,7 +297,7 @@ export function AnnouncementForm({ areas, roles, canPin }: { areas: Area[]; role
     return (
       <button
         onClick={() => setOpen(true)}
-        className="card flex w-full items-center gap-3 px-5 py-4 text-left text-sm text-zinc-500 hover:border-zinc-300"
+        className="card flex w-full items-center gap-3 px-4 sm:px-5 py-4 text-left text-sm text-zinc-500 hover:border-zinc-300"
       >
         <Megaphone className="size-5 text-zinc-400" />
         Publicar un comunicado…

@@ -10,8 +10,8 @@ import { activityHref, getActivity, getAnnouncements } from "@/lib/queries/colla
 import { dayKey, diffDays, formatDateLong, formatKey, formatRelative, formatTime, todayKey } from "@/lib/dates";
 import { Avatar, Badge, ButtonLink, Card, CardHeader, EmptyState } from "@/components/ui";
 import { RequestRow } from "@/components/collab/request-row";
-import { DueBadge, TaskList } from "@/components/tasks/task-ui";
-import { ReviewBox } from "@/components/tasks/review-box";
+import { TaskList } from "@/components/tasks/task-ui";
+import { ReviewQueue } from "@/components/tasks/review-queue";
 import { SubareaBoard } from "@/components/areas/subarea-board";
 import { getSubareas } from "@/lib/queries/subareas";
 import { cn } from "@/lib/utils";
@@ -39,14 +39,18 @@ export default async function DashboardPage() {
   const subs = await getSubareas(user.areaIds);
   const subTasks = subs.length ? await getTasks(user, { subareaIds: subs.map((s) => s.id) }) : [];
 
-  const overdue = myTasks.filter((t) => t.dueDate && t.dueDate < today);
-  const soon = myTasks.filter((t) => t.dueDate && t.dueDate >= today && diffDays(t.dueDate, today) <= 3);
+  // Las que ya marqué como completadas y esperan aprobación siguen en la lista (al final), pero no cuentan como pendientes
+  const waiting = (t: (typeof myTasks)[number]) => t.status === "en_revision" && !t.canClose;
+  const pending = myTasks.filter((t) => !waiting(t));
+  const myList = [...pending, ...myTasks.filter(waiting)];
+  const overdue = pending.filter((t) => t.dueDate && t.dueDate < today);
+  const soon = pending.filter((t) => t.dueDate && t.dueDate >= today && diffDays(t.dueDate, today) <= 3);
   const myAreas = areas.filter((a) => user.areaIds.includes(a.id));
   const hour = Number(new Intl.DateTimeFormat("en-US", { hour: "numeric", hour12: false, timeZone: "America/Lima" }).format(new Date()));
   const greeting = hour < 12 ? "Buenos días" : hour < 19 ? "Buenas tardes" : "Buenas noches";
 
   const stats = [
-    { label: "Tareas pendientes", value: myTasks.length, icon: CheckSquare, href: "/tareas", tone: "zinc" },
+    { label: "Tareas pendientes", value: pending.length, icon: CheckSquare, href: "/tareas", tone: "zinc" },
     { label: "Por vencer (3 días)", value: soon.length, icon: Clock, href: "/tareas", tone: "amber" },
     { label: "Vencidas", value: overdue.length, icon: AlarmClock, href: "/tareas", tone: "red" },
     { label: "Solicitudes por atender", value: toAttend.length, icon: Inbox, href: "/solicitudes?tab=atender", tone: "brand" },
@@ -123,32 +127,23 @@ export default async function DashboardPage() {
       {/* Subáreas de mi área */}
       <SubareaBoard user={user} areas={myAreas} subareas={subs} tasks={subTasks} />
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
           {/* Por revisar */}
           {toReview.length > 0 && (
             <Card className="border-amber-200">
-              <CardHeader title={`Por revisar (${toReview.length})`} />
-              <ul className="divide-y divide-zinc-100">
-                {toReview.slice(0, 6).map((t) => (
-                  <li key={t.id} className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:gap-4 sm:px-5">
-                    <div className="min-w-0 flex-1">
-                      <Link href={`/tareas/${t.id}`} className="block truncate text-sm font-medium text-zinc-900 hover:text-brand-700">
-                        {t.title}
-                      </Link>
-                      <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-zinc-500">
-                        {t.assignees.length ? t.assignees.map((a) => a.fullName).join(", ") : "Sin asignar"}
-                        {t.areaName && <span>· {t.areaName}</span>}
-                        <DueBadge due={t.dueDate} status={t.status} />
-                      </p>
-                    </div>
-                    <ReviewBox taskId={t.id} compact />
-                  </li>
-                ))}
-              </ul>
+              <CardHeader
+                title={`Por aprobar (${toReview.length})`}
+                action={
+                  <Link href="/tareas?scope=review" className="text-xs font-medium text-brand-700 hover:underline">
+                    Ver todas
+                  </Link>
+                }
+              />
+              <ReviewQueue tasks={toReview.slice(0, 6)} />
               {toReview.length > 6 && (
-                <p className="border-t border-zinc-100 px-5 py-2.5 text-xs text-zinc-500">
-                  Y {toReview.length - 6} más en <Link href="/tareas?status=en_revision" className="font-medium text-brand-700 hover:underline">Tareas</Link>.
+                <p className="border-t border-zinc-100 px-4 sm:px-5 py-2.5 text-xs text-zinc-500">
+                  Y {toReview.length - 6} más en <Link href="/tareas?scope=review" className="font-medium text-brand-700 hover:underline">Tareas → Por aprobar</Link>.
                 </p>
               )}
             </Card>
@@ -167,7 +162,7 @@ export default async function DashboardPage() {
             {myTasks.length === 0 ? (
               <EmptyState icon={<CheckSquare className="size-9" />} title="No tienes tareas pendientes" />
             ) : (
-              <TaskList tasks={myTasks.slice(0, 7)} />
+              <TaskList tasks={myList.slice(0, 7)} />
             )}
           </Card>
 
@@ -201,7 +196,7 @@ export default async function DashboardPage() {
                   </Link>
                 }
               />
-              <p className="border-b border-zinc-100 px-5 py-2 text-xs text-zinc-500">
+              <p className="border-b border-zinc-100 px-4 sm:px-5 py-2 text-xs text-zinc-500">
                 Abiertas sin movimiento hace más de 3 días, o con la fecha vencida.
               </p>
               <ul className="divide-y divide-zinc-100">
@@ -240,7 +235,7 @@ export default async function DashboardPage() {
               }
             />
             {activity.length === 0 ? (
-              <p className="px-5 py-6 text-sm text-zinc-500">Aún no hay actividad.</p>
+              <p className="px-4 sm:px-5 py-6 text-sm text-zinc-500">Aún no hay actividad.</p>
             ) : (
               <ul className="divide-y divide-zinc-100">
                 {activity.map((a) => {
@@ -257,11 +252,11 @@ export default async function DashboardPage() {
                   return (
                     <li key={a.id}>
                       {href ? (
-                        <Link href={href} className="flex items-center gap-3 px-5 py-2.5 hover:bg-zinc-50/70">
+                        <Link href={href} className="flex items-center gap-3 px-4 sm:px-5 py-2.5 hover:bg-zinc-50/70">
                           {inner}
                         </Link>
                       ) : (
-                        <div className="flex items-center gap-3 px-5 py-2.5">{inner}</div>
+                        <div className="flex items-center gap-3 px-4 sm:px-5 py-2.5">{inner}</div>
                       )}
                     </li>
                   );
@@ -291,7 +286,7 @@ export default async function DashboardPage() {
                   const label = k === today ? "Hoy" : diffDays(k, today) === 1 ? "Mañana" : formatKey(k, { weekday: "short", day: "numeric" });
                   return (
                     <li key={e.id}>
-                      <Link href={`/calendario/eventos/${e.id}`} className="flex gap-3 px-5 py-3 hover:bg-zinc-50/70">
+                      <Link href={`/calendario/eventos/${e.id}`} className="flex gap-3 px-4 sm:px-5 py-3 hover:bg-zinc-50/70">
                         <span className="mt-1 h-9 w-1 shrink-0 rounded-full" style={{ backgroundColor: e.color }} />
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-sm font-medium text-zinc-900">{e.title}</span>
@@ -331,7 +326,7 @@ export default async function DashboardPage() {
               <ul className="divide-y divide-zinc-100">
                 {news.map((n) => (
                   <li key={n.id}>
-                    <Link href={`/comunicados#${n.id}`} className="block px-5 py-3 hover:bg-zinc-50/70">
+                    <Link href={`/comunicados#${n.id}`} className="block px-4 sm:px-5 py-3 hover:bg-zinc-50/70">
                       <p className="truncate text-sm font-medium text-zinc-900">{n.title}</p>
                       <p className="mt-0.5 line-clamp-2 text-xs text-zinc-500">{richToPlain(n.body)}</p>
                       <p className="mt-1 text-[11px] text-zinc-400">

@@ -6,6 +6,7 @@ import { Check, ChevronDown, Download, FileText, Loader2, Paperclip, Trash2, X }
 import { cn, formatBytes, initials } from "@/lib/utils";
 import type { ActionState } from "@/lib/actions/_shared";
 import { deleteAttachment, uploadAttachment } from "@/lib/actions/files";
+import { toast } from "@/components/toast";
 
 /* ───────── Botón de envío con estado ───────── */
 
@@ -47,12 +48,15 @@ export function ActionButton({
   children,
   className,
   title,
+  success,
 }: {
   action: () => Promise<ActionState>;
   confirm?: string;
   children: ReactNode;
   className?: string;
   title?: string;
+  /** Mensaje breve al terminar bien (si la acción devuelve `message`, se usa ese) */
+  success?: string;
 }) {
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -67,7 +71,10 @@ export function ActionButton({
           setError(null);
           start(async () => {
             const r = await action();
-            if (r?.error) setError(r.error);
+            if (r?.error) {
+              setError(r.error);
+              toast(r.error, "error");
+            } else if (success || r?.message) toast(r?.message ?? success!);
           });
         }}
         className={cn("inline-flex items-center gap-1.5 disabled:opacity-50", className)}

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ComponentProps, ReactNode } from "react";
 import { cn, initials } from "@/lib/utils";
+import { AvatarImg } from "./avatar-img";
 
 /* ───────── Button ───────── */
 
@@ -84,12 +85,12 @@ export function CardHeader({
   className?: string;
 }) {
   return (
-    <div className={cn("flex items-center justify-between gap-3 border-b border-zinc-100 px-5 py-3.5", className)}>
-      <h2 className="flex items-center gap-2 text-sm font-semibold text-brand-900">
+    <div className={cn("flex items-center justify-between gap-3 border-b border-zinc-100 px-4 sm:px-5 py-3.5", className)}>
+      <h2 className="flex min-w-0 items-center gap-2 text-sm font-semibold text-brand-900">
         <span className="h-3.5 w-1 shrink-0 rounded-full bg-accent-magenta" aria-hidden />
-        {title}
+        <span className="min-w-0">{title}</span>
       </h2>
-      {action}
+      {action && <div className="shrink-0">{action}</div>}
     </div>
   );
 }
@@ -148,18 +149,13 @@ export function Avatar({
   className?: string;
 }) {
   const style = { width: size, height: size, fontSize: Math.max(10, size * 0.38) };
-  if (src)
-    // eslint-disable-next-line @next/next/no-img-element
-    return <img src={src} alt={name} title={name} style={style} className={cn("shrink-0 rounded-full object-cover ring-2 ring-white", className)} />;
+  const fallback = cn(
+    "inline-flex shrink-0 items-center justify-center rounded-full bg-brand-100 font-semibold text-brand-700 ring-2 ring-white",
+    className
+  );
+  if (src) return <AvatarImg src={src} name={name} style={style} className={className} fallbackClassName={fallback} />;
   return (
-    <span
-      title={name}
-      style={style}
-      className={cn(
-        "inline-flex shrink-0 items-center justify-center rounded-full bg-brand-100 font-semibold text-brand-700 ring-2 ring-white",
-        className
-      )}
-    >
+    <span title={name} style={style} className={fallback}>
       {initials(name)}
     </span>
   );

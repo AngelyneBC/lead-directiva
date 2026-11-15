@@ -52,7 +52,7 @@ export function SubareaBoard({
               }
             />
             {subs.length === 0 ? (
-              <div className="px-5 py-6 text-sm text-zinc-500">
+              <div className="px-4 sm:px-5 py-6 text-sm text-zinc-500">
                 Tu área aún no tiene subáreas.{" "}
                 <Link href={`/areas/${area.slug}#subareas`} className="font-medium text-brand-700 hover:underline">
                   Créalas aquí
@@ -60,7 +60,7 @@ export function SubareaBoard({
                 para repartir funciones y asignar tareas por subárea.
               </div>
             ) : (
-              <div className="grid gap-3 p-4 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2">
                 {subs.map((s) => {
                   const mine = isMember(s, user.id);
                   const open = tasks.filter((t) => t.subareaId === s.id);
