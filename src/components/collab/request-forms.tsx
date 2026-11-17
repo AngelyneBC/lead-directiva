@@ -21,10 +21,13 @@ export function RequestForm({
   fromAreas,
   targets,
   defaultFrom,
+  leaderOnlyByDefault = false,
 }: {
   fromAreas: Area[];
   targets: RequestTargetsProps;
   defaultFrom: string;
+  /** Directiva Superior: a las áreas les llega solo al líder, salvo que marque "también al sublíder" */
+  leaderOnlyByDefault?: boolean;
 }) {
   const [state, action] = useActionState(createRequest, undefined);
   const [type, setType] = useState<keyof typeof REQUEST_TYPE>("apoyo");
@@ -110,7 +113,9 @@ export function RequestForm({
         <p className="-mt-1 mb-2 text-xs text-zinc-500">
           {approval
             ? "Puedes elegir a varias personas de la directiva."
-            : "Puedes elegir varias áreas y personas de la directiva a la vez: será una sola solicitud con un mismo seguimiento. A un área le llega a su líder y sublíder."}
+            : `Puedes elegir varias áreas y personas de la directiva a la vez: será una sola solicitud con un mismo seguimiento. ${
+                leaderOnlyByDefault ? "A un área le llega solo a su líder." : "A un área le llega a su líder y sublíder."
+              }`}
         </p>
         <RecipientPicker
           areas={approval ? [] : targets.areas}
@@ -124,6 +129,15 @@ export function RequestForm({
             setPersonArea("");
           }}
         />
+        {leaderOnlyByDefault && !approval && dest.areaIds.length > 0 && (
+          <label className="mt-3 flex cursor-pointer items-start gap-2 rounded-lg border border-zinc-200 p-3 text-sm text-zinc-700">
+            <input type="checkbox" name="includeSublider" className="mt-0.5 size-4 rounded border-zinc-300" />
+            <span>
+              También enviar al sublíder
+              <span className="block text-xs text-zinc-500">Si no lo marcas, la solicitud le llega solo al líder de cada área.</span>
+            </span>
+          </label>
+        )}
         {!approval && targets.people.length > 0 && (
           <div className="mt-3">
             <p className="mb-1.5 text-xs font-medium tracking-wide text-zinc-500 uppercase">O a una persona de mi área</p>
@@ -160,6 +174,22 @@ export function RequestForm({
       <div>
         <label className="label" htmlFor="description">Detalle</label>
         <RichTextEditor id="description" name="description" placeholder="Contexto, qué necesitan, fechas, enlaces…" minHeight={130} />
+      </div>
+
+      <div>
+        <label className="label" htmlFor="files">Archivos</label>
+        <div className="rounded-lg border border-zinc-200 p-3">
+          <input
+            id="files"
+            type="file"
+            name="files"
+            multiple
+            className="block w-full text-sm text-zinc-600 file:mr-3 file:rounded-lg file:border-0 file:bg-zinc-100 file:px-3 file:py-2 file:text-sm file:font-medium file:text-zinc-700 hover:file:bg-zinc-200"
+          />
+          <p className="mt-1.5 text-xs text-zinc-500">
+            Opcional: adjunta lo que ayude a entender la solicitud. Hasta 5 archivos y 4 MB en total. Luego puedes agregar más desde la solicitud.
+          </p>
+        </div>
       </div>
 
       <FormError message={state?.error} />

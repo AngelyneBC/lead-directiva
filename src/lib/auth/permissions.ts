@@ -332,7 +332,27 @@ type RequestLike = {
   toRoles?: UserRole[] | null;
   /** Solicitud dirigida a una persona */
   toUserId?: string | null;
+  /** false = a las áreas destino solo les llega a su líder (no al sublíder) */
+  includeSublider?: boolean | null;
 };
+
+/** ¿Es destinataria de la solicitud como líder (o sublíder, si se incluyó) de alguna de las áreas destino? */
+function leadsRequestArea(user: SessionUser, r: RequestLike, areaIds: string[]) {
+  const withSub = r.includeSublider !== false;
+  return user.roles.some(
+    (x) => !!x.areaId && areaIds.includes(x.areaId) && (x.role === "lider" || (withSub && x.role === "sublider"))
+  );
+}
+
+/**
+ * Estados que puede elegir quien envió la solicitud (además de los que tenga como destinataria).
+ * Aprobar o rechazar una propuesta lo decide siempre quien la recibe.
+ */
+export function creatorStatusOptions(type: string) {
+  return type === "aprobacion"
+    ? (["pendiente", "en_proceso", "cancelada"] as const)
+    : (["pendiente", "en_proceso", "completada", "cancelada"] as const);
+}
 
 const uniq = <T,>(xs: T[]) => [...new Set(xs)];
 
@@ -406,7 +426,7 @@ export function canViewRequest(user: SessionUser, r: RequestLike) {
     r.createdBy === user.id ||
     (!!r.toUserId && r.toUserId === user.id) ||
     (!!r.fromAreaId && user.leadAreaIds.includes(r.fromAreaId)) ||
-    dest.areaIds.some((a) => user.leadAreaIds.includes(a)) ||
+    leadsRequestArea(user, r, dest.areaIds) ||
     dest.roles.some((role) => hasRole(user, role))
   );
 }
@@ -415,9 +435,9 @@ export function canViewRequest(user: SessionUser, r: RequestLike) {
 export function canRespondRequest(user: SessionUser, r: RequestLike) {
   if (user.isAdmin) return true;
   if (r.toUserId) return r.toUserId === user.id;
-  // Cualquiera de los destinatarios puede responder. A un área: solo sus líderes y sublíderes
+  // Cualquiera de los destinatarios puede responder. A un área: su líder (y su sublíder, si se incluyó)
   const dest = requestDestinations(r);
-  return dest.roles.some((role) => hasRole(user, role)) || dest.areaIds.some((a) => user.leadAreaIds.includes(a));
+  return dest.roles.some((role) => hasRole(user, role)) || leadsRequestArea(user, r, dest.areaIds);
 }
 
 /* ───────────── Comunicados ───────────── */

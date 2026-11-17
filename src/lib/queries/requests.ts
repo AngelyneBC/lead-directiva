@@ -29,6 +29,7 @@ const listSelect = {
   toRoles: requests.toRoles,
   toUserId: requests.toUserId,
   toUserName: toUser.fullName,
+  includeSublider: requests.includeSublider,
   dueDate: requests.dueDate,
   createdBy: requests.createdBy,
   createdAt: requests.createdAt,

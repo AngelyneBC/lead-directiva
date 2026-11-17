@@ -26,6 +26,7 @@ import {
   can,
   canChangeAnnouncementAudience,
   canPinAnnouncements,
+  creatorStatusOptions,
   REQUEST_ROLES,
   isDirectivaSuperior,
   LEADER_AUDIENCE_ROLES,
@@ -55,15 +56,16 @@ async function usersWithRole(roles: UserRole[]) {
   return rows.map((r) => r.id);
 }
 
-/** Líderes y sublíderes de una o varias áreas */
-async function leadsOf(areaIds: string | string[]) {
+/** Líderes (y sublíderes, salvo withSublider = false) de una o varias áreas */
+async function leadsOf(areaIds: string | string[], withSublider = true) {
   const ids = Array.isArray(areaIds) ? areaIds : [areaIds];
   if (!ids.length) return [];
+  const roles: UserRole[] = withSublider ? ["lider", "sublider"] : ["lider"];
   const rows = await db
     .select({ id: userRoles.userId })
     .from(userRoles)
     .innerJoin(users, eq(users.id, userRoles.userId))
-    .where(and(inArray(userRoles.areaId, ids), inArray(userRoles.role, ["lider", "sublider"]), eq(users.isActive, true)));
+    .where(and(inArray(userRoles.areaId, ids), inArray(userRoles.role, roles), eq(users.isActive, true)));
   return rows.map((r) => r.id);
 }
 
@@ -155,6 +157,10 @@ export async function createRequest(_prev: ActionState, fd: FormData): Promise<A
         return { error: data.type === "aprobacion" ? "Elige al menos a una persona de la directiva." : "Elige al menos un destinatario." };
     }
     const due = str(fd, "dueDate");
+    // Directiva Superior: a las áreas les llega solo al líder, salvo que marque "también al sublíder"
+    const includeSublider = isDirectivaSuperior(user) ? fd.get("includeSublider") === "on" : true;
+    // Archivos (opcionales)
+    const files = pickFiles(fd);
 
     const [r] = await db
       .insert(requests)
@@ -166,19 +172,21 @@ export async function createRequest(_prev: ActionState, fd: FormData): Promise<A
         toAreaIds,
         toRoles,
         toUserId,
+        includeSublider,
         dueDate: isValidKey(due) ? due : null,
         createdBy: user.id,
       })
       .returning({ id: requests.id });
     id = r.id;
+    for (const file of files) await storeAttachment({ entityType: "request", entityId: id, file, userId: user.id });
 
-    // A un área: solo sus líderes y sublíderes (nunca las voluntarias).
+    // A un área: su líder y sublíder (o solo el líder, si así se envió); nunca las voluntarias.
     // En solicitudes a áreas o a la directiva, también se avisa a los líderes del área que la envía.
     const recipients = toUserId
       ? [toUserId]
       : [
           ...(toRoles.length ? await usersWithRole(toRoles) : []),
-          ...(await leadsOf(toAreaIds)),
+          ...(await leadsOf(toAreaIds, includeSublider)),
           ...(data.fromAreaId ? await leadsOf(data.fromAreaId) : []),
         ];
     await notify(
@@ -222,9 +230,10 @@ export async function updateRequest(_prev: ActionState, fd: FormData): Promise<A
 
     if (status && status !== r.status) {
       const isCreator = r.createdBy === user.id;
-      // Quien la creó solo puede cancelarla; el resto lo decide el destinatario
-      assert(access.canRespond || (isCreator && status === "cancelada"), "No puedes cambiar el estado de esta solicitud.");
-      if (status === "aprobada" || status === "rechazada") assert(access.canRespond);
+      // Quien la envió también elige el estado (menos aprobar / rechazar, que lo decide el destinatario)
+      const creatorCan = isCreator && (creatorStatusOptions(r.type) as readonly string[]).includes(status);
+      assert(access.canRespond || creatorCan, "No puedes cambiar el estado de esta solicitud.");
+      if (status === "aprobada" || status === "rechazada") assert(access.canRespond, "Solo quien recibe la solicitud puede aprobarla o rechazarla.");
     } else if (!content) {
       return { error: "Escribe un comentario o elige un nuevo estado." };
     }
@@ -254,7 +263,7 @@ export async function updateRequest(_prev: ActionState, fd: FormData): Promise<A
     const interested = [
       r.createdBy,
       r.toUserId,
-      ...(await leadsOf(dest.areaIds)),
+      ...(await leadsOf(dest.areaIds, r.includeSublider)),
       ...(r.fromAreaId && !r.toUserId ? await leadsOf(r.fromAreaId) : []),
       ...(dest.roles.length ? await usersWithRole(dest.roles) : []),
     ];

@@ -141,6 +141,11 @@ export const requests = pgTable(
     toRoles: userRoleEnum("to_roles").array().notNull().default(sql`'{}'::user_role[]`),
     /** Solicitud a una persona (voluntaria, líder o sublíder) */
     toUserId: uuid("to_user_id").references(() => users.id, { onDelete: "set null" }),
+    /**
+     * ¿A las áreas destino también les llega a sus sublíderes? (false = solo al líder).
+     * Directiva Superior envía por defecto solo al líder; el resto, a líder y sublíder.
+     */
+    includeSublider: boolean("include_sublider").notNull().default(true),
     dueDate: date("due_date"),
     createdBy: uuid("created_by").references(() => users.id),
     decidedBy: uuid("decided_by").references(() => users.id),

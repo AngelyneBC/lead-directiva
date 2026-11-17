@@ -1,4 +1,5 @@
 import { requireUser } from "@/lib/auth/session";
+import { isDirectivaSuperior } from "@/lib/auth/permissions";
 import { getActiveAreas } from "@/lib/queries/common";
 import { getRequestTargets } from "@/lib/queries/requests";
 import { RequestForm } from "@/components/collab/request-forms";
@@ -17,6 +18,7 @@ export default async function NewRequestPage() {
         fromAreas={fromAreas}
         targets={targets}
         defaultFrom={fromAreas.find((a) => user.areaIds.includes(a.id))?.id ?? ""}
+        leaderOnlyByDefault={isDirectivaSuperior(user)}
       />
     </div>
   );

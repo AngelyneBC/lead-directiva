@@ -263,6 +263,9 @@ CREATE TABLE IF NOT EXISTS login_attempts (
 CREATE INDEX IF NOT EXISTS login_attempts_email_idx ON login_attempts (email, created_at);
 CREATE INDEX IF NOT EXISTS login_attempts_ip_idx    ON login_attempts (ip, created_at);
 
+-- Solicitudes a áreas: false = solo llega al líder (Directiva Superior, salvo que marque "también al sublíder")
+ALTER TABLE requests ADD COLUMN IF NOT EXISTS include_sublider boolean NOT NULL DEFAULT true;
+
 COMMIT;
 
 -- 6. Comprobación (debe devolver 5 filas, una por tabla nueva) --------------
