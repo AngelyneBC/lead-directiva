@@ -6,8 +6,9 @@ const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: { default: "LEAD at ULima · Directiva", template: "%s · LEAD at ULima" },
-  description: "Plataforma interna de la directiva de LEAD at ULima",
+  title: { default: "LeadSpace", template: "%s · LeadSpace" },
+  description: "LeadSpace: plataforma interna de LEAD at ULima",
+  applicationName: "LeadSpace",
 };
 
 export const viewport: Viewport = {

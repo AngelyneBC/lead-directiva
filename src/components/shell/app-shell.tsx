@@ -140,10 +140,10 @@ export function AppShell({
   const brand = (
     <Link href="/" className="flex items-center gap-2.5">
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/brand/logo-lead.png" alt="LEAD" className="size-9 object-contain" />
+      <img src="/brand/logo-lead.png" alt="LeadSpace" className="size-9 object-contain" />
       <span className="leading-tight">
-        <span className="block text-sm font-bold text-brand-900">LEAD at ULima</span>
-        <span className="block text-[11px] text-zinc-500">Directiva</span>
+        <span className="block text-sm font-bold text-brand-900">LeadSpace</span>
+        <span className="block text-[11px] text-zinc-500">LEAD at ULima</span>
       </span>
     </Link>
   );

@@ -72,11 +72,10 @@ export default async function LoginPage({
     <main className="flex min-h-dvh items-center justify-center bg-zinc-50 p-6">
       <div className="w-full max-w-sm">
         <div className="mb-8 flex flex-col items-center text-center">
-          <span className="mb-4 flex size-12 items-center justify-center rounded-xl bg-zinc-900 text-lg font-bold text-white">
-            L
-          </span>
-          <h1 className="text-xl font-semibold tracking-tight">LEAD at ULima</h1>
-          <p className="mt-1 text-sm text-zinc-500">Plataforma interna de la directiva</p>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/brand/logo-lead.png" alt="LeadSpace" className="mb-4 size-14 object-contain" />
+          <h1 className="text-xl font-semibold tracking-tight">LeadSpace</h1>
+          <p className="mt-1 text-sm text-zinc-500">Plataforma interna de LEAD at ULima</p>
         </div>
 
         <div className="card space-y-4 p-6">

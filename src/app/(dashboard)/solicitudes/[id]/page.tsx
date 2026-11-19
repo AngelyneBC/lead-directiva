@@ -3,7 +3,7 @@ import { requireUser } from "@/lib/auth/session";
 import { getRequestDetail } from "@/lib/queries/requests";
 import { getAttachments } from "@/lib/queries/tasks";
 import { REQUEST_STATUS } from "@/lib/labels";
-import { creatorStatusOptions } from "@/lib/auth/permissions";
+import { canEditRequest, creatorStatusOptions } from "@/lib/auth/permissions";
 import { RequestDetailView } from "@/components/collab/request-detail";
 
 type S = keyof typeof REQUEST_STATUS;
@@ -24,5 +24,7 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
   // Quien la envió también puede elegir el estado (aprobar / rechazar solo lo decide quien la recibe)
   if (r.createdBy === user.id) options = [...new Set([...options, ...creatorStatusOptions(r.type)])];
 
-  return <RequestDetailView r={r} files={files} statusOptions={options} canDelete={user.isAdmin} />;
+  return (
+    <RequestDetailView r={r} files={files} statusOptions={options} canDelete={user.isAdmin} canEdit={canEditRequest(user, r)} />
+  );
 }

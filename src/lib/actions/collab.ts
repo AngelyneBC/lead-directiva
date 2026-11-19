@@ -25,6 +25,7 @@ import {
   announcementAudience,
   can,
   canChangeAnnouncementAudience,
+  canEditRequest,
   canPinAnnouncements,
   creatorStatusOptions,
   REQUEST_ROLES,
@@ -32,6 +33,7 @@ import {
   LEADER_AUDIENCE_ROLES,
   requestDestinations,
   ROLE_LABELS,
+  type SessionUser,
 } from "@/lib/auth/permissions";
 import { cleanRichText } from "@/lib/rich-text-server";
 import { parseLinks } from "@/lib/links";
@@ -111,89 +113,118 @@ const requestSchema = z.object({
 
 const APPROVAL_TARGETS = "Las propuestas para aprobación van a Vicepresidencia, Chief of Staff o Presidencia.";
 
+type RequestFields = {
+  title: string;
+  type: z.infer<typeof requestSchema>["type"];
+  fromAreaId: string | null;
+  description: string | null;
+  toAreaIds: string[];
+  toRoles: UserRole[];
+  toUserId: string | null;
+  includeSublider: boolean;
+  dueDate: string | null;
+  /** Nombres de los destinatarios (para avisos e historial) */
+  labels: string[];
+};
+
+/** Lee y valida los campos de una solicitud (al crearla o al editarla) */
+async function parseRequestForm(user: SessionUser, fd: FormData): Promise<RequestFields> {
+  const data = requestSchema.parse({
+    title: str(fd, "title"),
+    type: str(fd, "type"),
+    fromAreaId: str(fd, "fromAreaId"),
+  });
+  if (data.fromAreaId) assert(user.isDirectiva || user.areaIds.includes(data.fromAreaId), "Solo puedes enviar desde tus áreas.");
+  const description = cleanRichText(str(fd, "description"));
+
+  // Destinos permitidos según el rol de quien envía (ver requestScope en permissions.ts)
+  const allowed = await getRequestTargets(user);
+  let toAreaIds: string[] = [];
+  let toRoles: UserRole[] = [];
+  let toUserId: string | null = null;
+  const labels: string[] = [];
+
+  const personAreaId = str(fd, "personAreaId");
+  if (personAreaId) {
+    // A una persona (no se combina con otros destinos)
+    assert(data.type !== "aprobacion", APPROVAL_TARGETS);
+    const personId = uuid.safeParse(str(fd, "toUserId"));
+    assert(personId.success, "Elige a la persona.");
+    const person = allowed.people.find((g) => g.areaId === personAreaId)?.people.find((x) => x.id === personId.data);
+    assert(person, "No puedes enviar solicitudes a esa persona.");
+    toUserId = person.id;
+    labels.push(person.name);
+  } else {
+    toRoles = list(fd, "toRoles") as UserRole[];
+    toAreaIds = uuidList(fd, "toAreaIds");
+    for (const role of toRoles) {
+      assert(allowed.roles.includes(role), "No puedes enviar solicitudes a ese destinatario.");
+      labels.push(ROLE_LABELS[role]);
+    }
+    if (data.type === "aprobacion") assert(toAreaIds.length === 0, APPROVAL_TARGETS);
+    for (const areaId of toAreaIds) {
+      const area = allowed.areas.find((a) => a.id === areaId);
+      assert(area, "No puedes enviar solicitudes a esa área.");
+      labels.push(area.name);
+    }
+    assert(
+      toRoles.length || toAreaIds.length,
+      data.type === "aprobacion" ? "Elige al menos a una persona de la directiva." : "Elige al menos un destinatario."
+    );
+  }
+  const due = str(fd, "dueDate");
+  return {
+    ...data,
+    description: description?.html ?? null,
+    toAreaIds,
+    toRoles,
+    toUserId,
+    // Directiva Superior: a las áreas les llega solo al líder, salvo que marque "también al sublíder"
+    includeSublider: isDirectivaSuperior(user) ? fd.get("includeSublider") === "on" : true,
+    dueDate: isValidKey(due) ? due : null,
+    labels,
+  };
+}
+
+/**
+ * A quién le llega: a un área, su líder y sublíder (o solo el líder, si así se envió); nunca las voluntarias.
+ * En solicitudes a áreas o a la directiva, también se avisa a los líderes del área que la envía.
+ */
+async function requestRecipients(
+  f: Pick<RequestFields, "toUserId" | "toRoles" | "toAreaIds" | "includeSublider" | "fromAreaId">
+) {
+  if (f.toUserId) return [f.toUserId];
+  return [
+    ...(f.toRoles.length ? await usersWithRole(f.toRoles) : []),
+    ...(await leadsOf(f.toAreaIds, f.includeSublider)),
+    ...(f.fromAreaId ? await leadsOf(f.fromAreaId) : []),
+  ];
+}
+
+function newRequestTitle(f: Pick<RequestFields, "type" | "title">) {
+  return `${f.type === "aprobacion" ? "Nueva propuesta para aprobación" : `Nueva solicitud de ${REQUEST_TYPE[f.type].toLowerCase()}`}: ${f.title}`;
+}
+
 export async function createRequest(_prev: ActionState, fd: FormData): Promise<ActionState> {
   let id: string;
   try {
     const user = await actionUser();
-    const data = requestSchema.parse({
-      title: str(fd, "title"),
-      type: str(fd, "type"),
-      fromAreaId: str(fd, "fromAreaId"),
-    });
-    if (data.fromAreaId) assert(user.isDirectiva || user.areaIds.includes(data.fromAreaId), "Solo puedes enviar desde tus áreas.");
-    const description = cleanRichText(str(fd, "description"));
-
-    // Destinos permitidos según el rol de quien envía (ver requestScope en permissions.ts)
-    const allowed = await getRequestTargets(user);
-    let toAreaIds: string[] = [];
-    let toRoles: UserRole[] = [];
-    let toUserId: string | null = null;
-    const labels: string[] = [];
-
-    const personAreaId = str(fd, "personAreaId");
-    if (personAreaId) {
-      // A una persona (no se combina con otros destinos)
-      assert(data.type !== "aprobacion", APPROVAL_TARGETS);
-      const personId = uuid.safeParse(str(fd, "toUserId"));
-      assert(personId.success, "Elige a la persona.");
-      const person = allowed.people.find((g) => g.areaId === personAreaId)?.people.find((x) => x.id === personId.data);
-      assert(person, "No puedes enviar solicitudes a esa persona.");
-      toUserId = person.id;
-      labels.push(person.name);
-    } else {
-      toRoles = list(fd, "toRoles") as UserRole[];
-      toAreaIds = uuidList(fd, "toAreaIds");
-      for (const role of toRoles) {
-        assert(allowed.roles.includes(role), "No puedes enviar solicitudes a ese destinatario.");
-        labels.push(ROLE_LABELS[role]);
-      }
-      if (data.type === "aprobacion") assert(toAreaIds.length === 0, APPROVAL_TARGETS);
-      for (const areaId of toAreaIds) {
-        const area = allowed.areas.find((a) => a.id === areaId);
-        assert(area, "No puedes enviar solicitudes a esa área.");
-        labels.push(area.name);
-      }
-      if (!toRoles.length && !toAreaIds.length)
-        return { error: data.type === "aprobacion" ? "Elige al menos a una persona de la directiva." : "Elige al menos un destinatario." };
-    }
-    const due = str(fd, "dueDate");
-    // Directiva Superior: a las áreas les llega solo al líder, salvo que marque "también al sublíder"
-    const includeSublider = isDirectivaSuperior(user) ? fd.get("includeSublider") === "on" : true;
+    const { labels, ...f } = await parseRequestForm(user, fd);
     // Archivos (opcionales)
     const files = pickFiles(fd);
 
     const [r] = await db
       .insert(requests)
-      .values({
-        title: data.title,
-        type: data.type,
-        description: description?.html ?? null,
-        fromAreaId: data.fromAreaId,
-        toAreaIds,
-        toRoles,
-        toUserId,
-        includeSublider,
-        dueDate: isValidKey(due) ? due : null,
-        createdBy: user.id,
-      })
+      .values({ ...f, createdBy: user.id })
       .returning({ id: requests.id });
     id = r.id;
     for (const file of files) await storeAttachment({ entityType: "request", entityId: id, file, userId: user.id });
 
-    // A un área: su líder y sublíder (o solo el líder, si así se envió); nunca las voluntarias.
-    // En solicitudes a áreas o a la directiva, también se avisa a los líderes del área que la envía.
-    const recipients = toUserId
-      ? [toUserId]
-      : [
-          ...(toRoles.length ? await usersWithRole(toRoles) : []),
-          ...(await leadsOf(toAreaIds, includeSublider)),
-          ...(data.fromAreaId ? await leadsOf(data.fromAreaId) : []),
-        ];
     await notify(
-      recipients,
+      await requestRecipients(f),
       {
         type: "request",
-        title: `${data.type === "aprobacion" ? "Nueva propuesta para aprobación" : `Nueva solicitud de ${REQUEST_TYPE[data.type].toLowerCase()}`}: ${data.title}`,
+        title: newRequestTitle(f),
         body: `Enviada por ${user.fullName}${labels.length > 1 ? ` · Para: ${labels.join(", ")}` : ""}`,
         link: `/solicitudes/${id}`,
       },
@@ -204,13 +235,95 @@ export async function createRequest(_prev: ActionState, fd: FormData): Promise<A
       action: "created",
       entityType: "request",
       entityId: id,
-      summary: `envió la solicitud “${data.title}” a ${labels.join(", ")}`,
-      areaId: data.fromAreaId,
+      summary: `envió la solicitud “${f.title}” a ${labels.join(", ")}`,
+      areaId: f.fromAreaId,
     });
   } catch (e) {
     return { error: errorMessage(e, "No se pudo enviar la solicitud.") };
   }
   revalidatePath("/solicitudes");
+  redirect(`/solicitudes/${id}`);
+}
+
+/**
+ * Editar una solicitud: solo quien la envió. Puede cambiar título, tipo, detalle, fecha y destinatarios.
+ * Queda registrado en el seguimiento; a quien se agregue le llega como nueva y al resto se le avisa del cambio.
+ */
+export async function editRequest(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  let id: string;
+  try {
+    const user = await actionUser();
+    id = uuid.parse(str(fd, "requestId"));
+    const access = await requestAccess(user, id);
+    assert(access, "La solicitud ya no existe.");
+    const old = access.request;
+    assert(canEditRequest(user, old), "Solo quien envió la solicitud puede editarla.");
+    const { labels, ...f } = await parseRequestForm(user, fd);
+
+    const oldDest = requestDestinations(old);
+    const same = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
+    const changes = [
+      f.title !== old.title && "título",
+      f.type !== old.type && "tipo",
+      f.fromAreaId !== old.fromAreaId && "área que envía",
+      (f.description ?? "") !== (old.description ?? "") && "detalle",
+      f.dueDate !== old.dueDate && "fecha",
+      (f.toUserId !== old.toUserId ||
+        !same(f.toAreaIds, oldDest.areaIds) ||
+        !same(f.toRoles, oldDest.roles) ||
+        f.includeSublider !== old.includeSublider) &&
+        "destinatarios",
+    ].filter((x): x is string => !!x);
+    if (!changes.length) return { error: "No hiciste ningún cambio." };
+
+    const before = new Set(
+      await requestRecipients({ ...old, toAreaIds: oldDest.areaIds, toRoles: oldDest.roles })
+    );
+    await db
+      .update(requests)
+      // Los campos antiguos de un solo destino se vacían: ahora manda la lista
+      .set({ ...f, toAreaId: null, toRole: null, updatedAt: new Date() })
+      .where(eq(requests.id, id));
+    await db.insert(requestComments).values({
+      requestId: id,
+      userId: user.id,
+      content: `<p><em>Editó la solicitud: ${changes.join(", ")}.</em></p>`,
+    });
+
+    const after = [...new Set(await requestRecipients(f))];
+    await notify(
+      after.filter((u) => !before.has(u)),
+      {
+        type: "request",
+        title: newRequestTitle(f),
+        body: `Enviada por ${user.fullName}${labels.length > 1 ? ` · Para: ${labels.join(", ")}` : ""}`,
+        link: `/solicitudes/${id}`,
+      },
+      user.id
+    );
+    await notify(
+      after.filter((u) => before.has(u)),
+      {
+        type: "request",
+        title: `${user.fullName} editó “${f.title}”`,
+        body: `Cambió: ${changes.join(", ")}`,
+        link: `/solicitudes/${id}`,
+      },
+      user.id
+    );
+    await logActivity({
+      userId: user.id,
+      action: "updated",
+      entityType: "request",
+      entityId: id,
+      summary: `editó la solicitud “${f.title}” (${changes.join(", ")})`,
+      areaId: f.fromAreaId,
+    });
+  } catch (e) {
+    return { error: errorMessage(e, "No se pudo guardar la solicitud.") };
+  }
+  revalidatePath("/solicitudes");
+  revalidatePath(`/solicitudes/${id}`);
   redirect(`/solicitudes/${id}`);
 }
 

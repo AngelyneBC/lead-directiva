@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useActionState, useEffect, useRef, useState } from "react";
-import { createRequest, updateRequest } from "@/lib/actions/collab";
+import { createRequest, editRequest, updateRequest } from "@/lib/actions/collab";
 import { SubmitButton } from "@/components/forms";
 import { FormError } from "@/components/ui";
 import { REQUEST_STATUS, REQUEST_TYPE } from "@/lib/labels";
@@ -17,24 +17,44 @@ export type RequestTargetsProps = {
   people: { areaId: string; areaName: string; people: { id: string; name: string; role: string }[] }[];
 };
 
+export type RequestInitial = {
+  id: string;
+  title: string;
+  type: keyof typeof REQUEST_TYPE;
+  description: string | null;
+  dueDate: string | null;
+  toAreaIds: string[];
+  toRoles: string[];
+  toUserId: string | null;
+  includeSublider: boolean;
+};
+
 export function RequestForm({
   fromAreas,
   targets,
   defaultFrom,
   leaderOnlyByDefault = false,
+  initial,
 }: {
   fromAreas: Area[];
   targets: RequestTargetsProps;
   defaultFrom: string;
   /** Directiva Superior: a las áreas les llega solo al líder, salvo que marque "también al sublíder" */
   leaderOnlyByDefault?: boolean;
+  /** Solicitud a editar (si no se pasa, es una nueva) */
+  initial?: RequestInitial;
 }) {
-  const [state, action] = useActionState(createRequest, undefined);
-  const [type, setType] = useState<keyof typeof REQUEST_TYPE>("apoyo");
+  const [state, action] = useActionState(initial ? editRequest : createRequest, undefined);
+  const [type, setType] = useState<keyof typeof REQUEST_TYPE>(initial?.type ?? "apoyo");
   const [from, setFrom] = useState(defaultFrom);
   // Destinos: varias áreas y/o roles de la directiva, o una persona (personArea = área de esa persona)
-  const [dest, setDest] = useState<{ areaIds: string[]; roles: string[] }>({ areaIds: [], roles: [] });
-  const [personArea, setPersonArea] = useState("");
+  const [dest, setDest] = useState<{ areaIds: string[]; roles: string[] }>({
+    areaIds: initial?.toUserId ? [] : (initial?.toAreaIds ?? []),
+    roles: initial?.toUserId ? [] : (initial?.toRoles ?? []),
+  });
+  const [personArea, setPersonArea] = useState(
+    initial?.toUserId ? (targets.people.find((g) => g.people.some((p) => p.id === initial.toUserId))?.areaId ?? "") : ""
+  );
   const approval = type === "aprobacion";
   const roles = [...targets.roles].sort((a, b) => DIRECTIVA_ORDER.indexOf(a) - DIRECTIVA_ORDER.indexOf(b));
   const types = (Object.keys(REQUEST_TYPE) as (keyof typeof REQUEST_TYPE)[]).filter(
@@ -53,6 +73,7 @@ export function RequestForm({
 
   return (
     <form action={action} className="card space-y-5 p-4 sm:p-6">
+      {initial && <input type="hidden" name="requestId" value={initial.id} />}
       <div>
         <p className="label">Tipo</p>
         <div className="flex flex-wrap gap-2">
@@ -89,7 +110,7 @@ export function RequestForm({
 
       <div>
         <label className="label" htmlFor="title">Título</label>
-        <input id="title" name="title" required className="field" placeholder={approval ? "Ej. Propuesta de evento de integración" : "Ej. Apoyo con la difusión del taller"} />
+        <input id="title" name="title" required defaultValue={initial?.title} className="field" placeholder={approval ? "Ej. Propuesta de evento de integración" : "Ej. Apoyo con la difusión del taller"} />
       </div>
 
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
@@ -104,7 +125,7 @@ export function RequestForm({
         </div>
         <div>
           <label className="label" htmlFor="dueDate">¿Para cuándo?</label>
-          <input id="dueDate" type="date" name="dueDate" className="field" />
+          <input id="dueDate" type="date" name="dueDate" defaultValue={initial?.dueDate ?? ""} className="field" />
         </div>
       </div>
 
@@ -131,7 +152,7 @@ export function RequestForm({
         />
         {leaderOnlyByDefault && !approval && dest.areaIds.length > 0 && (
           <label className="mt-3 flex cursor-pointer items-start gap-2 rounded-lg border border-zinc-200 p-3 text-sm text-zinc-700">
-            <input type="checkbox" name="includeSublider" className="mt-0.5 size-4 rounded border-zinc-300" />
+            <input type="checkbox" name="includeSublider" defaultChecked={initial ? initial.includeSublider : false} className="mt-0.5 size-4 rounded border-zinc-300" />
             <span>
               También enviar al sublíder
               <span className="block text-xs text-zinc-500">Si no lo marcas, la solicitud le llega solo al líder de cada área.</span>
@@ -161,7 +182,12 @@ export function RequestForm({
           <div className="mt-3 sm:w-1/2">
             <input type="hidden" name="personAreaId" value={peopleGroup.areaId} />
             <label className="label" htmlFor="toUserId">Persona</label>
-            <select id="toUserId" name="toUserId" required defaultValue="" key={peopleGroup.areaId} className="field">
+            <select
+              id="toUserId"
+              name="toUserId"
+              required
+              defaultValue={peopleGroup.people.some((p) => p.id === initial?.toUserId) ? initial!.toUserId! : ""}
+              key={peopleGroup.areaId} className="field">
               <option value="" disabled>Elige a la persona…</option>
               {peopleGroup.people.map((p) => (
                 <option key={p.id} value={p.id}>{p.name} · {p.role}</option>
@@ -173,9 +199,11 @@ export function RequestForm({
 
       <div>
         <label className="label" htmlFor="description">Detalle</label>
-        <RichTextEditor id="description" name="description" placeholder="Contexto, qué necesitan, fechas, enlaces…" minHeight={130} />
+        <RichTextEditor id="description" name="description" defaultValue={initial?.description} placeholder="Contexto, qué necesitan, fechas, enlaces…" minHeight={130} />
       </div>
 
+      {/* Archivos: al crear (luego se agregan desde la solicitud) */}
+      {!initial && (
       <div>
         <label className="label" htmlFor="files">Archivos</label>
         <div className="rounded-lg border border-zinc-200 p-3">
@@ -191,11 +219,14 @@ export function RequestForm({
           </p>
         </div>
       </div>
+      )}
 
       <FormError message={state?.error} />
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-        <Link href="/solicitudes" className="rounded-lg px-4 py-2 text-center text-sm font-medium text-zinc-600 hover:bg-zinc-100">Cancelar</Link>
-        <SubmitButton pendingText="Enviando…" className="w-full sm:w-auto">Enviar solicitud</SubmitButton>
+        <Link href={initial ? `/solicitudes/${initial.id}` : "/solicitudes"} className="rounded-lg px-4 py-2 text-center text-sm font-medium text-zinc-600 hover:bg-zinc-100">Cancelar</Link>
+        <SubmitButton pendingText={initial ? "Guardando…" : "Enviando…"} className="w-full sm:w-auto">
+          {initial ? "Guardar cambios" : "Enviar solicitud"}
+        </SubmitButton>
       </div>
     </form>
   );

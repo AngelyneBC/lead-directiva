@@ -14,8 +14,8 @@ export async function sendWelcome(
     : "Entra con este mismo correo usando tu cuenta de Google. Si prefieres una contraseña, pídela a quien administra la plataforma.";
   await notify([userId], {
     type: "welcome",
-    title: "Ya tienes acceso a LEAD at ULima",
-    body: `Hola, ${first}. ${p.invitedBy} te dio acceso a la plataforma de LEAD at ULima como ${p.access}.\n\n${how}\n\nAhí verás tus tareas, el calendario, los comunicados y las solicitudes de tu equipo.`,
+    title: "Ya tienes acceso a LeadSpace",
+    body: `Hola, ${first}. ${p.invitedBy} te dio acceso a LeadSpace, la plataforma de LEAD at ULima, como ${p.access}.\n\n${how}\n\nAhí verás tus tareas, el calendario, los comunicados y las solicitudes de tu equipo.`,
     link: "/login",
   });
 }

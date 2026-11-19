@@ -431,6 +431,11 @@ export function canViewRequest(user: SessionUser, r: RequestLike) {
   );
 }
 
+/** Editar una solicitud (título, detalle, fecha, destinatarios): solo quien la envió */
+export function canEditRequest(user: SessionUser, r: RequestLike) {
+  return !!r.createdBy && r.createdBy === user.id;
+}
+
 /** ¿Puede responder / cambiar el estado de la solicitud? */
 export function canRespondRequest(user: SessionUser, r: RequestLike) {
   if (user.isAdmin) return true;

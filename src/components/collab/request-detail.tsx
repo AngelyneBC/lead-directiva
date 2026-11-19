@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeft, Trash2 } from "lucide-react";
+import { ArrowLeft, Pencil, Trash2 } from "lucide-react";
 import type { getRequestDetail } from "@/lib/queries/requests";
 import { formatDateTime, formatKey } from "@/lib/dates";
 import { REQUEST_STATUS, REQUEST_TYPE } from "@/lib/labels";
@@ -28,11 +28,14 @@ export function RequestDetailView({
   files,
   statusOptions,
   canDelete,
+  canEdit,
 }: {
   r: Detail;
   files: FileItem[];
   statusOptions: Status[];
   canDelete: boolean;
+  /** Quien la envió puede editarla */
+  canEdit: boolean;
 }) {
   return (
     <div className="mx-auto max-w-4xl space-y-5 sm:space-y-6">
@@ -40,6 +43,16 @@ export function RequestDetailView({
         <Link href="/solicitudes" className="-ml-1 inline-flex items-center gap-1.5 rounded-md p-1 text-sm text-zinc-500 hover:text-zinc-800">
           <ArrowLeft className="size-4" /> Solicitudes
         </Link>
+        <div className="flex items-center gap-2">
+        {canEdit && (
+          <Link
+            href={`/solicitudes/${r.id}/editar`}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50"
+            title="Editar"
+          >
+            <Pencil className="size-4" /> <span className="hidden sm:inline">Editar</span>
+          </Link>
+        )}
         {canDelete && (
           <ActionButton
             action={deleteRequest.bind(null, r.id)}
@@ -50,6 +63,7 @@ export function RequestDetailView({
             <Trash2 className="size-4" /> <span className="hidden sm:inline">Eliminar</span>
           </ActionButton>
         )}
+        </div>
       </div>
 
       {/* Encabezado */}
