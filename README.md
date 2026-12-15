@@ -9,9 +9,6 @@
   Calendarios, tareas, solicitudes, comunicados, notificaciones por correo, reportes y bitácora, en celular y computadora.
 </p>
 
-> **Repositorio privado.** Este README explica qué hace la plataforma y cómo funciona por dentro, para quien
-> no tenga acceso a la app. Las capturas usan datos de prueba.
-
 ## Contenido
 
 - [Capturas](#capturas)
