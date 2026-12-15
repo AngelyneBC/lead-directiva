@@ -37,7 +37,6 @@
 | **Correo de notificación** | **Resumen de progreso** |
 | ![Correo que llega al asignar una tarea](docs/capturas/correo.png) | ![Resumen del progreso del equipo](docs/capturas/progreso.png) |
 
-<sub>Cómo tomar o reemplazar las capturas: ver [docs/capturas/README.md](docs/capturas/README.md).</sub>
 
 ## Qué hace
 
